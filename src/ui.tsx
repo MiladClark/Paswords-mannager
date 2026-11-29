@@ -44,11 +44,13 @@ export function Dialog({
   children,
   onClose,
   busy = false,
+  className = "",
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   busy?: boolean;
+  className?: string;
 }) {
   const exiting = useContext(ExitingContext);
   const ref = useRef<HTMLDialogElement>(null);
@@ -62,7 +64,7 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      className="dialog"
+      className={className ? `dialog ${className}` : "dialog"}
       data-exiting={exiting || undefined}
       inert={exiting}
       aria-labelledby={id}

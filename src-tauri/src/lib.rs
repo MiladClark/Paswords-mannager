@@ -1,4 +1,4 @@
-mod browser;
+mod assistant;
 mod device_protection;
 mod memory;
 mod reset;
@@ -7,7 +7,8 @@ mod backups;
 mod cloud;
 mod updates;
 mod vault;
-pub use browser::transport::native_host;
+mod legacy;
+pub use updates::wait_for_previous_instance;
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -20,155 +21,8 @@ use zeroize::Zeroizing;
 
 #[derive(Clone)]
 struct VaultState(Arc<Mutex<Vault>>);
-#[derive(Clone)]
-struct BrowserIntegration(Arc<Mutex<browser::BrowserState>>);
-
-fn extension_directory(app: &tauri::AppHandle) -> vault::Result<std::path::PathBuf> {
-    Ok(app.path().app_data_dir().map_err(|_| "storageError")?.join("browser").join("extension"))
-}
-#[tauri::command]
-async fn prepare_browser_extension(app: tauri::AppHandle, browser: String) -> vault::Result<serde_json::Value> {
-    let selected = browser::setup::Browser::parse(&browser)?;
-    let directory = extension_directory(&app)?;
-    let host_directory = directory.parent().ok_or("storageError")?.to_path_buf();
-    let executable = std::env::current_exe().map_err(|_| "browserUnavailable")?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let selected_exe = selected.executable();
-        if let Some(url) = selected.store_url() {
-            if let Some(selected_exe) = &selected_exe {
-                browser::transport::register(&executable, &host_directory)?;
-                std::process::Command::new(selected_exe)
-                    .arg(url)
-                    .spawn()
-                    .map_err(|_| "browserUnavailable")?;
-            }
-            return Ok(serde_json::json!({
-                "store": true,
-                "browserInstalled": selected_exe.is_some(),
-                "preview": false,
-            }));
-        }
-        browser::setup::extract(&directory)?;
-        browser::transport::register(&executable, &host_directory)?;
-        Ok(serde_json::json!({"directory":directory,"browserInstalled":selected_exe.is_some(),"preview":false}))
-    }).await.map_err(|_| "browserUnavailable")?
-}
-#[tauri::command]
-fn open_extension_folder(app: tauri::AppHandle) -> vault::Result<()> {
-    let directory = extension_directory(&app)?;
-    if !directory.join("manifest.json").is_file() { return Err("browserUnavailable".into()); }
-    app.opener().open_path(directory.to_string_lossy().to_string(), None::<&str>).map_err(|_| "browserUnavailable".into())
-}
-#[tauri::command]
-fn copy_extension_setup_value(app: tauri::AppHandle, browser: String, which: String) -> vault::Result<()> {
-    let selected = browser::setup::Browser::parse(&browser)?;
-    let value = match which.as_str() {
-        "page" => selected.page().to_owned(),
-        "directory" => extension_directory(&app)?.to_string_lossy().to_string(),
-        _ => return Err("invalidEntry".into()),
-    };
-    app.clipboard().write_text(value).map_err(|_| "clipboardError".into())
-}
-
-#[tauri::command]
-async fn browser_connections(
-    app: tauri::AppHandle,
-    state: State<'_, VaultState>,
-    integration: State<'_, BrowserIntegration>,
-) -> vault::Result<serde_json::Value> {
-    access(state, |v| {
-        if v.status()?.unlocked {
-            Ok(())
-        } else {
-            Err("locked".into())
-        }
-    })
-    .await?;
-    let b = integration.0.lock().map_err(|_| "storageError")?;
-    let manifest = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| "storageError")?
-        .join("browser")
-        .join(format!("{}.json", browser::HOST));
-    Ok(
-        serde_json::json!({"connections":b.connections(),"installed":manifest.exists(),"available":!b.error}),
-    )
-}
-#[tauri::command]
-async fn install_browser_bridge(
-    app: tauri::AppHandle,
-    state: State<'_, VaultState>,
-) -> vault::Result<()> {
-    access(state, |v| v.touch()).await?;
-    let exe = std::env::current_exe().map_err(|_| "browserUnavailable")?;
-    let directory = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| "storageError")?
-        .join("browser");
-    tauri::async_runtime::spawn_blocking(move || browser::transport::register(&exe, &directory))
-        .await
-        .map_err(|_| "browserUnavailable")?
-}
-#[tauri::command]
-async fn begin_browser_pairing(
-    state: State<'_, VaultState>,
-    integration: State<'_, BrowserIntegration>,
-) -> vault::Result<serde_json::Value> {
-    access(state, |v| v.touch()).await?;
-    integration
-        .0
-        .lock()
-        .map_err(|_| "storageError")?
-        .begin_pairing()
-}
-#[tauri::command]
-async fn revoke_browser(
-    state: State<'_, VaultState>,
-    integration: State<'_, BrowserIntegration>,
-    id: String,
-) -> vault::Result<()> {
-    access(state, |v| v.touch()).await?;
-    integration
-        .0
-        .lock()
-        .map_err(|_| "storageError")?
-        .revoke(&id)
-}
-#[tauri::command]
-fn pending_browser_fill(
-    integration: State<'_, BrowserIntegration>,
-) -> vault::Result<Option<browser::FillRequest>> {
-    Ok(integration.0.lock().map_err(|_| "storageError")?.pending())
-}
-#[tauri::command]
-async fn decide_browser_fill(
-    state: State<'_, VaultState>,
-    integration: State<'_, BrowserIntegration>,
-    id: String,
-    allow: bool,
-    secret: String,
-) -> vault::Result<()> {
-    let secret = Zeroizing::new(secret);
-    let shared = integration.0.clone();
-    access(state, move |v| {
-        shared
-            .lock()
-            .map_err(|_| "storageError")?
-            .decide(v, &id, allow, &secret)
-    })
-    .await
-}
-#[tauri::command]
-fn pending_browser_save(integration: State<'_, BrowserIntegration>) -> vault::Result<Option<browser::SaveRequest>> {
-    Ok(integration.0.lock().map_err(|_| "storageError")?.pending_save())
-}
-#[tauri::command]
-async fn decide_browser_save(state: State<'_, VaultState>, integration: State<'_, BrowserIntegration>, decision: browser::SaveDecision) -> vault::Result<Option<String>> {
-    let shared = integration.0.clone();
-    access(state, move |v| shared.lock().map_err(|_| "storageError")?.decide_save(v, &decision)).await
-}
+/// The tray menu's assistant switch, kept in sync with Settings.
+pub(crate) struct TrayToggle(pub tauri::menu::CheckMenuItem<tauri::Wry>);
 struct ClipboardLease {
     expires: u64,
     text: Zeroizing<String>,
@@ -253,10 +107,84 @@ async fn create_vault(state: State<'_, VaultState>, password: String) -> vault::
     let password = Zeroizing::new(password);
     access(state, move |v| v.create(&password)).await
 }
+/// Returns how many logins saved by the desktop assistant while the vault was
+/// locked have now been applied.
 #[tauri::command]
-async fn unlock_vault(state: State<'_, VaultState>, password: String) -> vault::Result<()> {
+async fn unlock_vault(state: State<'_, VaultState>, password: String) -> vault::Result<usize> {
     let password = Zeroizing::new(password);
-    access(state, move |v| v.unlock(&password)).await
+    access(state, move |v| {
+        v.unlock(&password)?;
+        Ok(v.take_inbox_applied())
+    })
+    .await
+}
+fn lock_everything(app: &tauri::AppHandle) {
+    if let Some(state) = app.try_state::<VaultState>()
+        && let Ok(mut vault) = state.0.lock()
+    {
+        vault.lock();
+    }
+    clear_clipboard(app, false);
+    let _ = app.emit("vault-locked", ());
+}
+fn show_main(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+/// Close button: lock and keep running in the tray for the desktop assistant.
+#[tauri::command]
+async fn hide_main_window(app: tauri::AppHandle) -> vault::Result<()> {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || lock_everything(&handle))
+        .await
+        .map_err(|_| "storageError")?;
+    if let Some(window) = app.get_webview_window("main") {
+        window.hide().map_err(|_| "storageError")?;
+    }
+    Ok(())
+}
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    lock_everything(&app);
+    app.exit(0);
+}
+fn build_tray(app: &tauri::App, assistant_enabled: bool) -> tauri::Result<()> {
+    use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    let open = MenuItem::with_id(app, "open", "Open PassWards", true, None::<&str>)?;
+    let toggle = CheckMenuItem::with_id(app, "assistant", "Desktop assistant", cfg!(windows), assistant_enabled, None::<&str>)?;
+    let lock = MenuItem::with_id(app, "lock", "Lock", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit PassWards", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let menu = Menu::with_items(app, &[&open, &toggle, &lock, &separator, &quit])?;
+    app.manage(TrayToggle(toggle));
+    let mut tray = TrayIconBuilder::with_id("passwards")
+        .tooltip("PassWards")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => show_main(app),
+            "assistant" => assistant::toggle(app),
+            "lock" => lock_everything(app),
+            "quit" => {
+                lock_everything(app);
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
 }
 #[tauri::command]
 async fn lock_vault(app: tauri::AppHandle, state: State<'_, VaultState>) -> vault::Result<()> {
@@ -265,11 +193,6 @@ async fn lock_vault(app: tauri::AppHandle, state: State<'_, VaultState>) -> vaul
         Ok(())
     })
     .await?;
-    app.state::<BrowserIntegration>()
-        .0
-        .lock()
-        .map_err(|_| "storageError")?
-        .clear_transient();
     clear_clipboard(&app, false);
     app.emit("vault-locked", ())
         .map_err(|_| "storageError".to_string())?;
@@ -351,7 +274,7 @@ async fn copy_field(
 ) -> vault::Result<()> {
     let shared = state.0.clone();
     let protected_id = id.clone();
-    let sensitive = !matches!(field.as_str(), "username" | "url");
+    let sensitive = !(matches!(field.as_str(), "username" | "url") || (field.starts_with("login:") && field.ends_with(":username")));
     let text = access(state, move |v| {
         let entry = if sensitive {
             v.sensitive_entry(&id)?
@@ -363,11 +286,25 @@ async fn copy_field(
             "password" => entry.password.clone(),
             "url" => entry.url.clone(),
             _ => {
-                let (kind, index) = field.split_once(':').ok_or("invalidEntry")?;
-                let index: usize = index.parse().map_err(|_| "invalidEntry")?;
-                match kind {
-                    "extra" => entry.fields.get(index).ok_or("invalidEntry")?.value.clone(),
-                    "history" => entry.history.get(index).ok_or("invalidEntry")?.clone(),
+                let parts: Vec<&str> = field.split(':').collect();
+                let number = |value: &str| value.parse::<usize>().map_err(|_| "invalidEntry".to_string());
+                match parts.as_slice() {
+                    ["extra", index] => entry.fields.get(number(index)?).ok_or("invalidEntry")?.value.clone(),
+                    ["history", index] => entry.history.get(number(index)?).ok_or("invalidEntry")?.clone(),
+                    ["login", index, which] => {
+                        let login = entry.logins.get(number(index)?).ok_or("invalidEntry")?;
+                        match *which {
+                            "username" => login.username.clone(),
+                            "password" => login.password.clone(),
+                            _ => return Err("invalidEntry".into()),
+                        }
+                    }
+                    ["loginHistory", index, version] => entry
+                        .logins
+                        .get(number(index)?)
+                        .and_then(|l| l.history.get(number(version).ok()?))
+                        .ok_or("invalidEntry")?
+                        .clone(),
                     _ => return Err("invalidEntry".into()),
                 }
             }
@@ -472,17 +409,10 @@ async fn import_backup(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
-        }))
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_main(app)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(updates::UpdaterState::default())
         .manage(ClipboardState::default())
         .setup(|app| {
             let path = app.path().app_data_dir()?.join("vault.sqlite3");
@@ -492,65 +422,35 @@ pub fn run() {
             let cloud = cloud::Cloud::open(app.path().app_data_dir()?.join("cloud-backup.device"));
             app.manage(cloud.clone());
             cloud.start_worker(state.clone(), app.handle().clone());
-            let integration = BrowserIntegration(Arc::new(Mutex::new(
-                browser::BrowserState::open(app.path().app_data_dir()?.join("browsers.device")),
-            )));
-            app.manage(integration.clone());
+            // The browser extension is gone: remove its leftover registration
+            // so an old installed copy can no longer start PassWards.
+            legacy::remove_browser_bridge(&app.path().app_data_dir()?);
+            updates::cleanup_previous_binary(app.handle());
+            let helper = assistant::AssistantState(Arc::new(Mutex::new(assistant::Assistant::open(
+                app.path().app_data_dir()?.join("assistant-settings.json"),
+            ))));
+            app.manage(helper.clone());
+            let helper_enabled = helper.0.lock().is_ok_and(|a| a.enabled());
+            assistant::create_window(app)?;
+            build_tray(app, helper_enabled)?;
+            #[cfg(windows)]
+            assistant::start_capture(app.handle(), helper_enabled);
             #[cfg(windows)]
             {
                 let handle = app.handle().clone();
                 let shared = state.0.clone();
-                let bridge = integration.0.clone();
                 let window = app.get_webview_window("main").ok_or_else(|| std::io::Error::other("main window unavailable"))?;
+                let helper = helper.clone();
                 host_security::install(&window, Arc::new(move || {
                     if let Ok(mut vault) = shared.lock() { vault.lock(); }
-                    if let Ok(mut browser) = bridge.lock() { browser.clear_transient(); }
+                    // A pending offer holds a typed password: drop it too.
+                    if helper.0.lock().is_ok_and(|mut a| a.clear()) { assistant::hide(&handle); }
                     clear_clipboard(&handle, false);
                     let _ = handle.emit("vault-locked", ());
                 })).map_err(std::io::Error::other)?;
             }
-            #[cfg(windows)]
-            {
-                let handle = app.handle().clone();
-                let shared = state.0.clone();
-                let browser_state = integration.0.clone();
-                let handler: browser::transport::Handler = Arc::new(move |caller, request| {
-                    let focus = matches!(request.op.as_str(), "focus" | "requestFill" | "requestSave");
-                    let result = {
-                        let mut vault = shared.lock().map_err(|_| "storageError")?;
-                        let mut bridge = browser_state.lock().map_err(|_| "storageError")?;
-                        bridge.handle(&mut vault, caller, request)
-                    };
-                    // status()/touch() may expire the vault before the idle worker
-                    // observes it. Always clear the webview and clipboard then.
-                    if result.as_ref().is_err_and(|error| error == "locked") {
-                        clear_clipboard(&handle, false);
-                        let _ = handle.emit("vault-locked", ());
-                    }
-                    if focus
-                        && result.is_ok()
-                        && let Some(w) = handle.get_webview_window("main")
-                    {
-                        let _ = w.unminimize();
-                        let _ = w.show();
-                        let _ = w.set_focus();
-                    }
-                    result
-                });
-                let bridge_state = integration.0.clone();
-                tauri::async_runtime::spawn(async move {
-                    let result = match browser::transport::endpoint() {
-                        Ok(name) => browser::transport::serve_at(name, handler).await,
-                        Err(e) => Err(e),
-                    };
-                    if result.is_err()
-                        && let Ok(mut b) = bridge_state.lock()
-                    {
-                        b.error = true;
-                    }
-                });
-            }
             let handle = app.handle().clone();
+            let helper = app.state::<assistant::AssistantState>().inner().clone();
             std::thread::spawn(move || {
                 loop {
                     std::thread::sleep(Duration::from_secs(1));
@@ -565,17 +465,15 @@ pub fn run() {
                             let locked = if minimized { v.lock() } else { v.expire() };
                             // Backups never touch the idle clock or keep a vault open.
                             let _ = v.automatic_backup_tick(false);
+                            v.assistant_flush();
                             locked
                         })
                         .unwrap_or(false);
                     if expired {
-                        if let Ok(mut b) = integration.0.lock() {
-                            b.clear_transient();
-                        }
                         clear_clipboard(&handle, false);
                         let _ = handle.emit("vault-locked", ());
                     }
-                    if let Ok(mut bridge) = integration.0.lock() { bridge.expire_requests(); }
+                    if helper.0.lock().is_ok_and(|mut a| a.tick()) { assistant::hide(&handle); }
                     clear_clipboard(&handle, true);
                 }
             });
@@ -590,14 +488,18 @@ pub fn run() {
             cloud::reset_local,
             cloud::cloud_enable,
             cloud::cloud_backup_now,
+            cloud::cloud_sync_prepare,
             cloud::cloud_sync,
             cloud::cloud_list,
             cloud::cloud_restore,
-            updates::update_check,
-            updates::update_download,
-            updates::update_cancel,
-            updates::update_install,
-            updates::update_open_downloads,
+            updates::desktop_check_updates,
+            updates::desktop_fetch_update,
+            updates::desktop_get_update_state,
+            updates::desktop_start_update,
+            updates::desktop_pause_update,
+            updates::desktop_resume_update,
+            updates::desktop_cancel_update,
+            updates::desktop_install_update,
             create_vault,
             unlock_vault,
             lock_vault,
@@ -614,17 +516,15 @@ pub fn run() {
             import_backup,
             set_favorite,
             authorize_entry,
-            browser_connections,
-            install_browser_bridge,
-            prepare_browser_extension,
-            open_extension_folder,
-            copy_extension_setup_value,
-            begin_browser_pairing,
-            revoke_browser,
-            pending_browser_fill,
-            decide_browser_fill,
-            pending_browser_save,
-            decide_browser_save
+            hide_main_window,
+            quit_app,
+            assistant::assistant_settings,
+            assistant::assistant_configure,
+            assistant::assistant_demo,
+            assistant::assistant_offer,
+            assistant::assistant_decide,
+            assistant::assistant_hide,
+            assistant::assistant_fit
         ])
         .build(tauri::generate_context!())
         .expect("Could not start PassWards");

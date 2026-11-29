@@ -17,7 +17,6 @@ playwright-report/
 artifacts/
 .icon-build/
 release/
-Passward-Extension/
 Passward/
 *.exe
 *.zip

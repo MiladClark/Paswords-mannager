@@ -26,13 +26,6 @@
       "devCsp": "default-src 'self'; img-src 'self' data:; font-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost http://localhost:1420 ws://localhost:1420; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'none'"
     }
   },
-  "plugins": {
-    "updater": {
-      "pubkey": "",
-      "requireSignedVersion": true,
-      "windows": { "installMode": "passive" }
-    }
-  },
   "bundle": {
     "active": false,
     "icon": [

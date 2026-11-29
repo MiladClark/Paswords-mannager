@@ -50,8 +50,11 @@ pub(crate) fn purge_auxiliary(directory: &Path) -> Result<()> {
                 | "native-browser"
                 | "native-browser.json"
                 | "cloud-backup.device"
+                | "assistant.device"
+                | "assistant-index.bin"
+                | "assistant-settings.json"
                 | "vault.device-pin"
-        ) || [".backup-settings-", ".browser-", ".pin-"]
+        ) || [".backup-settings-", ".browser-", ".pin-", ".assistant-"]
             .iter()
             .any(|prefix| {
                 name.strip_prefix(prefix)
@@ -119,6 +122,7 @@ mod tests {
                 updated_at: 0,
                 fields: vec![],
                 history: vec![],
+                logins: vec![],
             })
             .unwrap();
         vault.configure_automatic_backups(true).unwrap();

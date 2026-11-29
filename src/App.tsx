@@ -38,8 +38,11 @@ import {
   type Page,
   type Status,
   type EntryView,
+  type MergeDecision,
+  type MergePreview,
   editable,
 } from "./api";
+import CloudConflictDialog from "./CloudConflictDialog";
 import { en, translator, type Key as TextKey, type Language } from "./i18n";
 import { hostname, IconButton, SiteIcon } from "./ui";
 import Auth from "./Auth";
@@ -51,9 +54,6 @@ import { useCloudSettings, syncStageText, type CloudInfo, type Snapshot, type Sy
 import CloudSyncDialog from "./CloudSyncDialog";
 import DestructiveDialog from "./DestructiveDialog";
 import WindowControls from "./WindowControls";
-import BrowserFillDialog, { type BrowserFill } from "./BrowserFillDialog";
-import ExtensionInstall from "./ExtensionInstall";
-import BrowserSaveDialog, { type BrowserSave } from "./BrowserSaveDialog";
 import Dropdown from "./Dropdown";
 import MotionPresence from "./MotionPresence";
 import UpdateWidget from "./UpdateWidget";
@@ -79,6 +79,17 @@ function initialLanguage(): Language {
 }
 export default function App() {
   const updates = useAppUpdates();
+  // Required updates install as soon as they are verified (like siq), but
+  // unsaved edits still get the usual discard prompt first.
+  const autoInstalled = useRef("");
+  const requiredReady =
+    updates.required && updates.progress.phase === "ready" ? updates.progress.version ?? "ready" : "";
+  useEffect(() => {
+    if (!requiredReady || autoInstalled.current === requiredReady) return;
+    autoInstalled.current = requiredReady;
+    guard(updates.install);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requiredReady]);
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     try {
       const saved = localStorage.getItem("passward.theme");
@@ -112,8 +123,6 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selectedRef = useRef<string | null>(null);
   const [entry, setEntry] = useState<EntryView | null>(null);
-  const [browserFill, setBrowserFill] = useState<BrowserFill | null>(null);
-  const [browserSave, setBrowserSave] = useState<BrowserSave | null>(null);
   const [revealRequest, setRevealRequest] = useState<{
     field: string;
     sequence: number;
@@ -127,8 +136,9 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const restoreSettingsFocus = useRef(false);
-  const [modal, setModal] = useState<Modal | "reset" | "delete" | "sync" | null>(null);
+  const [modal, setModal] = useState<Modal | "reset" | "delete" | "sync" | "conflicts" | null>(null);
   const [cloudSnapshot, setCloudSnapshot] = useState<Snapshot | null>(null);
+  const [mergePreview, setMergePreview] = useState<MergePreview | null>(null);
   const [cloudPasswordRequired, setCloudPasswordRequired] = useState(false);
   const [cloudAction, setCloudAction] = useState<"" | "connect" | "check" | "sync">("");
   const [cloudStage, setCloudStage] = useState<SyncStage>("checking");
@@ -173,6 +183,7 @@ export default function App() {
     restoreSettingsFocus.current = false;
     setModal(null);
     setCloudSnapshot(null);
+    setMergePreview(null);
     setCloudPasswordRequired(false);
     setCloudAction("");
     setQuery("");
@@ -184,8 +195,6 @@ export default function App() {
     setFolder("");
     setFilter("all");
     pendingAction.current = null;
-    setBrowserFill(null);
-    setBrowserSave(null);
   }, []);
   const fail = useCallback(
     (cause: unknown) => {
@@ -220,28 +229,69 @@ export default function App() {
   const cloud = useCloudSettings(request, phase === "open");
   const cloudNeedsSignIn = !cloud.info?.email || cloud.info.issue === "cloudSignInRequired" || cloud.error === "cloudSignInRequired";
 
-  async function performCloudSync(id: string | null, password?: string) {
+  function syncProgress(generation: number) {
+    const progress = native ? new Channel<SyncStage>() : undefined;
+    if (progress) progress.onmessage = (stage) => {
+      if (generation === epoch.current && stage in syncStageText) setCloudStage(stage);
+    };
+    return progress;
+  }
+  // Step 1: download and compare. Conflicts go to the review dialog.
+  async function planCloudSync(id: string, password?: string) {
     const generation = epoch.current;
     setBusy(true);
     setCloudAction("sync");
-    setCloudStage("checking");
+    setCloudStage("downloading");
     setError("");
+    let planned: MergePreview | null = null;
     try {
-      const progress = native ? new Channel<SyncStage>() : undefined;
-      if (progress) progress.onmessage = (stage) => {
-        if (generation === epoch.current && stage in syncStageText) setCloudStage(stage);
-      };
-      const result = await request<SyncResult>("cloud_sync", { id, password: password ?? null, progress });
-      cloud.setInfo(result.info);
-      closeModal();
-      showVault(true);
-      message("cloudSynced", ` · ${result.imported} ${t("cloudItemsAdded")}`);
+      planned = await request<MergePreview>("cloud_sync_prepare", {
+        id, password: password ?? null, progress: syncProgress(generation),
+      });
     } catch (cause) {
       if (cause === "cloudBackupPasswordRequired") setCloudPasswordRequired(true);
       else {
         if (cause === "cloudSignInRequired" && cloud.info) cloud.setInfo({ ...cloud.info, issue: cause });
         fail(cause);
       }
+    } finally {
+      if (generation === epoch.current) {
+        setBusy(false);
+        setCloudAction("");
+      }
+    }
+    if (!planned || generation !== epoch.current) return;
+    if (planned.conflicts.length) {
+      setMergePreview(planned);
+      setModal("conflicts");
+    } else {
+      await performCloudSync(id, planned.token, []);
+    }
+  }
+  // Step 2: apply the decisions, then back up the combined vault.
+  async function performCloudSync(id: string | null, token: string | null, decisions: MergeDecision[]) {
+    const generation = epoch.current;
+    setBusy(true);
+    setCloudAction("sync");
+    setCloudStage("merging");
+    setError("");
+    try {
+      const result = await request<SyncResult>("cloud_sync", {
+        id, token, decisions, progress: syncProgress(generation),
+      });
+      cloud.setInfo(result.info);
+      closeModal();
+      setMergePreview(null);
+      showVault(true);
+      message("cloudSynced", ` · ${result.imported} ${t("cloudItemsChanged")}`);
+    } catch (cause) {
+      if (cause === "cloudPlanExpired") {
+        setMergePreview(null);
+        setCloudPasswordRequired(false);
+        setModal("sync");
+      }
+      if (cause === "cloudSignInRequired" && cloud.info) cloud.setInfo({ ...cloud.info, issue: cause });
+      fail(cause);
     } finally {
       if (generation === epoch.current) {
         // A merge can commit before an upload fails; show those local additions too.
@@ -283,7 +333,7 @@ export default function App() {
       setCloudPasswordRequired(false);
       setCloudSnapshot(latest ?? null);
       if (latest) setModal("sync");
-      else await performCloudSync(null);
+      else await performCloudSync(null, null, []);
     } catch (cause) {
       if (cause === "cloudSignInRequired" && cloud.info) cloud.setInfo({ ...cloud.info, issue: cause });
       fail(cause);
@@ -328,109 +378,35 @@ export default function App() {
     );
     return () => clearTimeout(timer);
   }, [entry?.id, entry?.protected, entry?.grantExpiresAt, draft]);
+  // Logins saved from the desktop assistant while this window is open.
   useEffect(() => {
-    if (phase !== "open" || modal || busy) return;
-    let active = true;
-    const poll = () =>
-      void Promise.all([
-        request<BrowserFill | null>("pending_browser_fill"),
-        request<BrowserSave | null>("pending_browser_save"),
-      ])
-        .then(([value, save]) => {
-          if (active) {
-            setBrowserFill(value);
-            setBrowserSave(save);
-            if ((value || save) && !draftRef.current) showVault();
-            if (draftRef.current && ((save && save.id !== browserSave?.id) || (value && value.id !== browserFill?.id))) {
-              setToast(tRef.current("browserRequestWaiting"));
-            }
-            if (save && save.id !== browserSave?.id) setError("");
-            if (value && value.id !== browserFill?.id) setError("");
-          }
-        })
-        .catch((cause) => { if (active) fail(cause); });
-    poll();
-    const timer = setInterval(poll, 1000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [phase, modal, !!draft, busy, browserFill?.id, browserSave?.id, fail]);
-  async function decideBrowserSave(
-    allow: boolean,
-    secret: string | null,
-    target: string,
-    username: string,
-    title: string,
-  ) {
-    if (!browserSave || busy) return;
-    const generation = epoch.current;
-    setBusy(true);
-    setError("");
-    try {
-      const id = await request<string | null>("decide_browser_save", {
-        decision: {
-          id: browserSave.id,
-          allow,
-          secret,
-          target,
-          username,
-          title,
-        },
-      });
-      setBrowserSave(null);
-      if (id) {
-        showVault(true);
-        selectedRef.current = id;
-        setSelectedId(id);
-        setEntry(null);
-        reload();
-        const saved = await request<EntryView>("get_entry", { id });
-        if (selectedRef.current === id) setEntry(saved);
-        message(
-          browserSave.kind === "update"
-            ? "browserLoginUpdated"
-            : "browserLoginSaved",
-        );
+    if (!native || phase !== "open") return;
+    const off = listen("vault-changed", () => {
+      reload();
+      const id = selectedRef.current;
+      if (id && !draftRef.current) {
+        const generation = epoch.current;
+        void call<EntryView>("get_entry", { id })
+          .then((value) => {
+            if (generation === epoch.current && selectedRef.current === id) setEntry(value);
+          })
+          .catch(() => {});
       }
-    } catch (cause) {
-      if (String(cause) === "browserExpired") setBrowserSave(null);
-      fail(cause);
-    } finally {
-      if (generation === epoch.current) setBusy(false);
-    }
-  }
-  async function decideBrowserFill(allow: boolean, secret: string) {
-    if (!browserFill || busy) return;
-    const generation = epoch.current;
-    setBusy(true);
-    setError("");
-    try {
-      await request("decide_browser_fill", {
-        id: browserFill.id,
-        allow,
-        secret,
-      });
-      setBrowserFill(null);
-      if (allow) showVault();
-    } catch (cause) {
-      if (String(cause) === "browserExpired") setBrowserFill(null);
-      fail(cause);
-    } finally {
-      if (generation === epoch.current) setBusy(false);
-    }
-  }
+    });
+    return () => {
+      void off.then((fn) => fn());
+    };
+  }, [phase]);
   useEffect(() => {
     if (!native) return;
+    // Closing locks the vault and keeps PassWards in the tray, so the
+    // desktop assistant can keep offering to save logins.
     const off = getCurrentWindow().onCloseRequested((event) => {
+      event.preventDefault();
       if (dirtyRef.current && !allowClose.current) {
-        event.preventDefault();
-        pendingAction.current = () => {
-          allowClose.current = true;
-          void getCurrentWindow().close().catch(fail);
-        };
+        pendingAction.current = () => void hideToTray();
         setModal("discard");
-      }
+      } else void hideToTray();
     });
     return () => {
       void off.then((fn) => fn());
@@ -540,17 +516,13 @@ export default function App() {
         editorForm.current?.requestSubmit();
       } else if (
         e.key.toLowerCase() === "n" &&
-        !modal &&
-        !browserFill &&
-        !browserSave
+        !modal
       ) {
         e.preventDefault();
         startNew();
       } else if (
         e.key.toLowerCase() === "k" &&
-        !modal &&
-        !browserFill &&
-        !browserSave
+        !modal
       ) {
         e.preventDefault();
         searchRef.current?.focus();
@@ -598,12 +570,16 @@ export default function App() {
       setSort("recent");
     }
   }
+  async function hideToTray() {
+    clearSensitive();
+    try {
+      await call("hide_main_window");
+    } catch {
+      setError(tRef.current("genericError"));
+    }
+  }
   function quit() {
-    if (native)
-      guard(() => {
-        allowClose.current = true;
-        void getCurrentWindow().close().catch(fail);
-      });
+    if (native) guard(() => void hideToTray());
   }
   function startNew() {
     guard(() => {
@@ -618,7 +594,7 @@ export default function App() {
     setBusy(true);
     setError("");
     try {
-      await request(exists ? "unlock_vault" : "create_vault", { password });
+      const applied = await request<number | null>(exists ? "unlock_vault" : "create_vault", { password });
       let cloudError: unknown;
       if (!exists && enableCloud && native) {
         try {
@@ -636,6 +612,8 @@ export default function App() {
       }
       reload();
       if (status.legacyPinRetired) message("legacyPinRetired");
+      else if (typeof applied === "number" && applied > 0)
+        setToast(`${applied} ${t(applied === 1 ? "assistantAppliedOne" : "assistantApplied")}`);
     } catch (cause) {
       fail(cause);
     } finally {
@@ -913,7 +891,7 @@ export default function App() {
                     <>
                       <span className="action-divider cloud-action-divider" aria-hidden="true" />
                       <button type="button" className="cloud-toolbar-button"
-                        disabled={busy || !!cloud.pending || !cloud.info || showSettings || !!modal || !!browserFill || !!browserSave}
+                        disabled={busy || !!cloud.pending || !cloud.info || showSettings || !!modal}
                         aria-label={t(cloudAction === "connect" ? "cloudWaitingBrowser" : cloudAction === "check" ? "cloudChecking" : cloudAction === "sync" ? "cloudSyncing" : cloudNeedsSignIn ? "cloudConnect" : "cloudSync")}
                         title={cloudNeedsSignIn ? t("cloudConnect") : `${t("cloudSync")} · ${cloud.info?.email}`}
                         aria-busy={!!cloudAction}
@@ -979,7 +957,6 @@ export default function App() {
               setExists(true);
               message("cloudRestored");
             }}
-            extensionInstall={<ExtensionInstall t={t} />}
             t={t}
             error={error}
             busy={busy || resetting}
@@ -987,7 +964,6 @@ export default function App() {
         )}
         {phase === "open" && showSettings && (
           <SettingsPage
-            updates={updates}
             t={t}
             language={language}
             busy={busy}
@@ -1129,6 +1105,14 @@ export default function App() {
                             {item.username ||
                               hostname(item.url) ||
                               t("noFolder")}
+                            {!!item.extraLogins && (
+                              <span
+                                className="login-count"
+                                title={`${item.extraLogins + 1} ${t("loginsCount")}`}
+                              >
+                                +{item.extraLogins}
+                              </span>
+                            )}
                           </span>
                         </span>
                         {item.favorite && (
@@ -1289,7 +1273,7 @@ export default function App() {
                 )}
               </section>
             </main>
-            {error && !modal && !browserFill && !browserSave && (
+            {error && !modal && (
               <div className="error-bar" role="alert">
                 <span>{error}</span>
                 <IconButton label={t("close")} onClick={() => setError("")}>
@@ -1312,7 +1296,12 @@ export default function App() {
             {modal === "sync" && cloudSnapshot ? (
               <CloudSyncDialog snapshot={cloudSnapshot} needsPassword={cloudPasswordRequired}
                   busy={busy} stage={cloudStage} error={error} t={t} onClose={closeModal}
-                onConfirm={(password) => performCloudSync(cloudSnapshot.id, password)} />
+                onConfirm={(password) => planCloudSync(cloudSnapshot.id, password)} />
+            ) : modal === "conflicts" && mergePreview && cloudSnapshot ? (
+              <CloudConflictDialog key={mergePreview.token} preview={mergePreview}
+                busy={busy} stage={cloudStage} error={error} t={t}
+                onClose={() => { setMergePreview(null); closeModal(); }}
+                onConfirm={(decisions) => performCloudSync(cloudSnapshot.id, mergePreview.token, decisions)} />
             ) : modal === "reset" || modal === "delete" ? (
               (modal === "reset" || entry) && <DestructiveDialog
                 key={modal}
@@ -1323,7 +1312,7 @@ export default function App() {
                 onClose={closeModal}
                 onConfirm={modal === "reset" ? resetLocal : performDelete}
               />
-            ) : modal && modal !== "sync" && (
+            ) : modal && modal !== "sync" && modal !== "conflicts" && (
               <VaultDialogs
                 key={modal}
                 modal={modal}
@@ -1354,37 +1343,9 @@ export default function App() {
             )}
           </MotionPresence>
         )}
-        {phase === "open" && (
-          <MotionPresence>
-            {browserFill && !showSettings && !modal && !draft && (
-              <BrowserFillDialog
-                key={browserFill.id}
-                request={browserFill}
-                t={t}
-                busy={busy}
-                error={error}
-                onDecide={decideBrowserFill}
-              />
-            )}
-          </MotionPresence>
-        )}
-        {phase === "open" && (
-          <MotionPresence>
-            {browserSave && !showSettings && !modal && !draft && !browserFill && (
-              <BrowserSaveDialog
-                key={browserSave.id}
-                request={browserSave}
-                t={t}
-                busy={busy}
-                error={error}
-                onDecide={decideBrowserSave}
-              />
-            )}
-          </MotionPresence>
-        )}
         <UpdateWidget
           {...updates}
-          hidden={!!modal || !!browserFill || !!browserSave || phase === "loading"}
+          hidden={!!modal || phase === "loading"}
           installDisabled={busy}
           onInstall={() => guard(updates.install)}
         />

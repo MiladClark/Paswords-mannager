@@ -1,0 +1,259 @@
+/* Desktop assistant card: a compact, draggable notification. */
+:root {
+  font-family: "Segoe UI Variable Text", "Segoe UI", Tahoma, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  color-scheme: light dark;
+  --base: #f8f8f7;
+  --well: #ececea;
+  --hover: #e1e1df;
+  --text: #242426;
+  --muted: #5f6064;
+  --line: rgb(30 30 35 / 0.14);
+  --accent: #303135;
+  --accent-hover: #44454a;
+  --accent-ink: #f6f6f4;
+  --focus: #686a73;
+  --danger: #aa3c3c;
+  --success: #2f7a4f;
+  --shadow: rgb(15 18 20 / 0.22);
+}
+:root[data-theme="dark"] {
+  --base: #1f2022;
+  --well: #2a2b2e;
+  --hover: #333438;
+  --text: #ececea;
+  --muted: #b0b1b5;
+  --line: rgb(230 230 235 / 0.14);
+  --accent: #e1e1dd;
+  --accent-hover: #f0f0ec;
+  --accent-ink: #242527;
+  --focus: #b7b8bd;
+  --danger: #eea2a0;
+  --success: #8fd3a8;
+  --shadow: rgb(0 0 0 / 0.5);
+}
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+html,
+body.assistant-body {
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+}
+body.assistant-body {
+  padding: 8px;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  background: none;
+  cursor: default;
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.assistant-empty {
+  height: 1px;
+}
+.assistant-card {
+  width: 100%;
+  background: var(--base);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 6px 18px var(--shadow);
+  overflow: hidden;
+  animation: assistant-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.assistant-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 8px 0 12px;
+  color: var(--muted);
+}
+.assistant-mark {
+  display: inline-flex;
+  color: var(--text);
+}
+.assistant-brand {
+  flex: 1;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+.assistant-brand em {
+  font-style: normal;
+  font-weight: 500;
+  margin-inline-start: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--well);
+}
+.assistant-grip {
+  display: inline-flex;
+  opacity: 0.7;
+}
+.assistant-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.assistant-close:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.assistant-body-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 12px 12px;
+}
+.assistant-body-content h1 {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.1px;
+}
+.assistant-site,
+.assistant-user {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assistant-site {
+  font-size: 12px;
+}
+.assistant-site span {
+  color: var(--muted);
+}
+.assistant-user {
+  color: var(--muted);
+  font-size: 12px;
+}
+.assistant-hint,
+.assistant-locked {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.assistant-locked {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.assistant-password {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.assistant-password input {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--well);
+  user-select: text;
+}
+.assistant-error {
+  margin-top: 4px;
+  color: var(--danger);
+  font-size: 11px;
+}
+.assistant-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 10px;
+}
+.assistant-primary,
+.assistant-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.assistant-primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.assistant-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.assistant-secondary {
+  background: var(--well);
+}
+.assistant-secondary:hover:not(:disabled) {
+  background: var(--hover);
+}
+button:disabled {
+  opacity: 0.55;
+}
+.assistant-done {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 14px;
+}
+.assistant-done > div {
+  display: grid;
+  min-width: 0;
+}
+.assistant-done strong {
+  font-size: 13px;
+}
+.assistant-done span:not(.assistant-check) {
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assistant-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  color: var(--success);
+  background: var(--well);
+  animation: assistant-pop 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes assistant-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes assistant-pop {
+  from {
+    transform: scale(0.6);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assistant-card,
+  .assistant-check {
+    animation: none;
+  }
+}

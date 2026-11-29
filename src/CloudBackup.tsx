@@ -7,7 +7,7 @@ import { CloudSwitch, type Translate } from "./ui";
 
 export type CloudInfo = { email: string; enabled: boolean; lastBackup: number | null; issue: string | null };
 export type Snapshot = { id: string; createdAt: string; size: number };
-export type SyncResult = { imported: number; info: CloudInfo };
+export type SyncResult = { imported: number; info: CloudInfo; outcome?: { added: number; replaced: number; combined: number; copies: number; kept: number } };
 export type SyncStage = "downloading" | "merging" | "preparing" | "checking" | "uploading" | "finishing";
 export const syncStageText: Record<SyncStage, Key> = {
   downloading: "cloudDownloading", merging: "cloudMerging", preparing: "cloudPreparing",

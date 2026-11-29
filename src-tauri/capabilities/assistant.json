@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "assistant",
+  "description": "Desktop assistant widget: shows one offer and records the decision. No vault access.",
+  "windows": [
+    "assistant"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "allow-assistant-offer",
+    "allow-assistant-decide",
+    "allow-assistant-hide",
+    "allow-assistant-fit"
+  ]
+}

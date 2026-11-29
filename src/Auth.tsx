@@ -4,7 +4,6 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type ReactNode,
 } from "react";
 import {
   ArrowLeft,
@@ -34,7 +33,6 @@ type Props = {
   t: Translate;
   error: string;
   busy: boolean;
-  extensionInstall: ReactNode;
 };
 
 export default function Auth({
@@ -45,7 +43,6 @@ export default function Auth({
   t,
   error,
   busy,
-  extensionInstall,
 }: Props) {
   const [route, setRoute] = useState<Route>("welcome");
   const [backward, setBackward] = useState(false);
@@ -411,7 +408,6 @@ export default function Auth({
         </div>
         {showFooter && (
           <footer className="auth-footer">
-            {extensionInstall}
             <p className="early-note">{t("securityNote")}</p>
           </footer>
         )}

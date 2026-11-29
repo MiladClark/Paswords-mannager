@@ -81,47 +81,6 @@ test("create form catches mismatch; locking removes visible vault state", async 
   );
 });
 
-test("browser pairing code and desktop approval are accessible", async ({
-  page,
-}) => {
-  await enter(page, "&browser-request=1");
-  const dialog = page.getByRole("dialog", {
-    name: "Fill a login",
-    exact: true,
-  });
-  await expect(dialog).toBeVisible();
-  await expect(
-    dialog.getByText("https://mail.example.test", { exact: true }),
-  ).toBeVisible();
-  expect(
-    (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze())
-      .violations,
-  ).toEqual([]);
-  await dialog
-    .getByLabel("Master password", { exact: true })
-    .fill("Wrong fictional passphrase");
-  await dialog
-    .getByRole("button", { name: "Approve fill", exact: true })
-    .click();
-  await expect(dialog.getByRole("alert")).toBeVisible();
-  await dialog
-    .getByLabel("Master password", { exact: true })
-    .fill("A fictional test passphrase");
-  await dialog
-    .getByRole("button", { name: "Approve fill", exact: true })
-    .click();
-  await expect(dialog).toHaveCount(0);
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("button", { name: "Browsers", exact: true }).click();
-  await page.getByRole("button", { name: "Pair browser", exact: true }).click();
-  await expect(page.getByText("482916", { exact: true })).toBeVisible();
-  expect(
-    (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze())
-      .violations,
-  ).toEqual([]);
-  await page.screenshot({ path: "artifacts/desktop-browser-pairing.png" });
-});
-
 test("add, edit, search, favorite and permanently delete with a master password and a temporary skip option", async ({
   page,
 }) => {
@@ -528,89 +487,6 @@ test("reduced motion skips animations for menus and detail transitions", async (
   ).toBe("none");
 });
 
-for (const kind of ["new", "update"] as const) {
-  test(`browser ${kind} approval ${kind === "new" ? "saves without master re-entry" : "requires the master password"}`, async ({
-    page,
-  }) => {
-    await enter(page, `&browser-save=${kind}`);
-    const dialog = page.getByRole("dialog", {
-      name:
-        kind === "new"
-          ? "Save a login from your browser?"
-          : "Update a saved password?",
-      exact: true,
-    });
-    await expect(dialog).toBeVisible();
-    await expect(
-      dialog.getByText("https://mail.example.test", { exact: true }),
-    ).toBeVisible();
-    expect(
-      (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze())
-        .violations,
-    ).toEqual([]);
-    const master = dialog.getByLabel("Master password", { exact: true });
-    if (kind === "new") {
-      await expect(master).toHaveCount(0);
-      await dialog
-        .getByLabel("Name", { exact: true })
-        .fill("Saved from browser");
-    } else {
-      await master.fill("Wrong fictional master");
-      await dialog
-        .getByRole("button", { name: "Update password", exact: true })
-        .click();
-      await expect(dialog.getByRole("alert")).toBeVisible();
-      await expect(page.locator(".entry-row")).toHaveCount(3);
-      await master.fill("A fictional test passphrase");
-    }
-    await dialog
-      .getByRole("button", {
-        name: kind === "new" ? "Save login" : "Update password",
-        exact: true,
-      })
-      .click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(
-      page.getByRole("heading", {
-        name: kind === "new" ? "Saved from browser" : "Personal email",
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(page.locator(".entry-row")).toHaveCount(
-      kind === "new" ? 4 : 3,
-    );
-    await page
-      .getByRole("button", { name: "Show password", exact: true })
-      .click();
-    await expect(page.locator(".password-value").first()).toContainText(
-      "Fictional-captured-password-901!",
-    );
-    if (kind === "update") {
-      await expect(page.locator(".history summary")).toContainText(
-        "Previous passwords",
-      );
-      await expect(
-        page.getByText(
-          "These are fictional design samples. Your desktop vault starts empty.",
-          { exact: true },
-        ),
-      ).toBeVisible();
-    }
-  });
-}
-
-test("declining a browser save does not add an account", async ({ page }) => {
-  await enter(page, "&browser-save=new");
-  const dialog = page.getByRole("dialog", {
-    name: "Save a login from your browser?",
-    exact: true,
-  });
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.locator(".entry-row")).toHaveCount(3);
-});
-
 test("cloud connection returns to the vault; sync asks first and adds cloud items once", async ({ page }) => {
   await enter(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -638,19 +514,7 @@ test("cloud connection returns to the vault; sync asks first and adds cloud item
   await expect(page.locator(".entry-row")).toHaveCount(4);
 });
 
-test("browser save arriving in settings opens the vault and selects the saved item", async ({ page }) => {
-  await enter(page);
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.evaluate(() => history.replaceState(null, "", "?preview=1&browser-save=new"));
-  const dialog = page.getByRole("dialog", { name: "Save a login from your browser?", exact: true });
-  await expect(dialog).toBeVisible();
-  await expect(page.getByRole("main", { name: "Settings", exact: true })).toHaveCount(0);
-  await dialog.getByLabel("Name", { exact: true }).fill("Login received in settings");
-  await dialog.getByRole("button", { name: "Save login", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Login received in settings", exact: true })).toBeVisible();
-});
-
-test("settings layout adapts and browsers only shows extension setup", async ({ page }) => {
+test("settings layout adapts and browsers shows the desktop assistant", async ({ page }) => {
   await enter(page);
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   for (const width of [900, 680, 360]) {
@@ -661,9 +525,10 @@ test("settings layout adapts and browsers only shows extension setup", async ({ 
   }
   await page.setViewportSize({ width: 900, height: 740 });
   await page.getByRole("button", { name: "Browsers", exact: true }).click();
-  await expect(page.getByRole("switch")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Open connected browser", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Pair browser", exact: true })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Offer to save logins", exact: true })).toBeChecked();
+  await expect(page.getByRole("switch")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Show sample", exact: true })).toBeEnabled();
+  await expect(page.getByText("Pair browser", { exact: false })).toHaveCount(0);
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
   await page.screenshot({ path: "artifacts/settings-browsers-900.png" });
 });
@@ -703,4 +568,49 @@ test("saved site icons render locally with fallbacks for missing or invalid imag
   ).toHaveText("R");
   expect(remote).toEqual([]);
   await page.screenshot({ path: "artifacts/site-favicons.png" });
+});
+
+test("an item keeps several logins, each with its own copy and reveal controls", async ({ page }) => {
+  await enter(page, "&logins=1");
+  await page.locator(".entry-row").filter({ hasText: "Personal email" }).click();
+  await expect(page.locator(".entry-row").filter({ hasText: "Personal email" }).locator(".login-count")).toHaveText("+1");
+  const logins = page.getByRole("region", { name: "Other logins" });
+  await expect(logins).toContainText("Work");
+  await expect(logins).toContainText("alex.work@example.test");
+  await expect(logins).not.toContainText("Fictional-work-password-7!");
+  await logins.getByRole("button", { name: "Show password", exact: true }).first().click();
+  await expect(logins).toContainText("Fictional-work-password-7!");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Add another login", exact: true }).click();
+  const group = page.getByRole("group", { name: "Other logins" });
+  await group.getByPlaceholder("Login 3").fill("Family");
+  await group.locator('input[name="login-username-1"]').fill("family@example.test");
+  await group.locator('input[name="login-password-1"]').fill("Fictional-family-pass-3!");
+  await page.getByRole("button", { name: "Save item", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Other logins" })).toContainText("family@example.test");
+  await expect(page.locator(".entry-row").filter({ hasText: "Personal email" }).locator(".login-count")).toHaveText("+2");
+  expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+});
+
+test("sync asks what to do with a changed item and keeps both under a new name", async ({ page }) => {
+  await enter(page, "&cloud-conflict=1");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: "Sync with DevTune", exact: true }).click();
+  await page.getByRole("dialog", { name: "Merge cloud backup?", exact: true })
+    .getByRole("button", { name: "Merge and sync", exact: true }).click();
+  const review = page.getByRole("dialog", { name: "Review sync changes", exact: true });
+  await expect(review).toBeVisible();
+  await expect(review).toContainText("Personal email");
+  await expect(review).toContainText("Different password");
+  await expect(review.getByRole("radio", { name: "Replace", exact: true })).toBeChecked();
+  expect((await new AxeBuilder({ page }).include(".dialog").withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+  await page.screenshot({ path: "artifacts/sync-conflicts.png" });
+  await review.getByRole("radio", { name: "Keep both", exact: true }).check();
+  await review.getByLabel("Name for the new item", { exact: true }).fill("Personal email from laptop");
+  await review.getByRole("button", { name: "Merge & back up", exact: true }).click();
+  await expect(review).toHaveCount(0);
+  await expect(page.locator(".entry-row").filter({ hasText: "Personal email from laptop" })).toHaveCount(1);
+  await expect(page.locator(".entry-row").filter({ hasText: "Home computer login" })).toHaveCount(1);
+  await expect(page.locator(".entry-row")).toHaveCount(5);
 });

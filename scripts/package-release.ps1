@@ -21,8 +21,8 @@ Create a vault with a strong master passphrase. It cannot be reset or recovered.
 Your encrypted vault is stored separately in your Windows user profile:
 %APPDATA%\com.parag.nook\vault.sqlite3
 
-For Chrome, Edge, or Brave: open Settings > Browsers in PassWards and follow extension setup.
-If moving from another EXE location, use Repair connection in that same app.
+Saving logins from Chrome, Edge, Brave, Firefox and other browsers needs no extension:
+the PassWards desktop assistant offers to save them. Keep PassWards running in the tray.
 
 This is an unsigned early release and has not had an independent security audit.
 Keep an encrypted backup. Start with test data while evaluating the app.

@@ -36,6 +36,38 @@ if (action === "config") {
   const portableChecksums = (await readFile(checksumPath, "utf8")).split(/\r?\n/)
     .filter(line => line && !line.endsWith(`  ${asset}`));
   await writeFile(checksumPath, [...portableChecksums, `${checksum}  ${asset}`, ""].join("\n"));
+} else if (action === "portable") {
+  // In-app updater manifest (siq format) for the portable EXE. The EXE must
+  // already be signed with `tauri signer sign`; the app checks that signature
+  // against its pinned key and that it names this exact release.
+  const file = `PassWards-${version}-windows-x64.exe`;
+  const source = resolve("release", file);
+  const signature = (await readFile(`${source}.sig`, "utf8")).trim();
+  const decoded = Buffer.from(signature, "base64").toString("utf8");
+  const trusted = decoded.split(/\r?\n/).find(line => line.startsWith("trusted comment: "))?.slice("trusted comment: ".length) ?? "";
+  const fields = trusted.split("\t");
+  assert.ok(
+    fields.some(field => field.startsWith("file:") && field.slice(5).split(/[\\/]/).pop() === file) || fields.includes(`version:${version}`),
+    "The portable EXE signature must name this release",
+  );
+  const bytes = await readFile(source);
+  let releaseNotes = null;
+  try {
+    releaseNotes = (await readFile(resolve(`docs/releases/v${version}.md`), "utf8")).replace(/^#[^\n]*\n+/, "").trim().slice(0, 3000) || null;
+  } catch {}
+  const manifest = {
+    version,
+    fileName: file,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    sizeBytes: bytes.length,
+    // Set PASSWARDS_REQUIRED_UPDATE=1 for a release every copy must install.
+    required: process.env.PASSWARDS_REQUIRED_UPDATE === "1",
+    releaseNotes,
+    releasedAt: new Date().toISOString(),
+    downloadUrl: `https://github.com/${repo}/releases/download/v${version}/${file}`,
+    signature,
+  };
+  await writeFile(resolve("release/passwards-update.json"), JSON.stringify(manifest, null, 2) + "\n");
 } else {
-  throw new Error("Expected config or manifest");
+  throw new Error("Expected config, manifest or portable");
 }

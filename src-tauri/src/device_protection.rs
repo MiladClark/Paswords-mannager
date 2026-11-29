@@ -9,7 +9,7 @@ fn dpapi(input: &[u8], protect: bool) -> Result<Zeroizing<Vec<u8>>> {
         },
     };
     if input.len() > 65536 {
-        return Err("browserUnavailable".into());
+        return Err("storageError".into());
     }
     let source = CRYPT_INTEGER_BLOB {
         cbData: input.len() as u32,
@@ -45,10 +45,10 @@ fn dpapi(input: &[u8], protect: bool) -> Result<Zeroizing<Vec<u8>>> {
         }
     };
     if ok == 0 {
-        return Err("browserUnavailable".into());
+        return Err("storageError".into());
     }
     if result.pbData.is_null() {
-        return Err("browserUnavailable".into());
+        return Err("storageError".into());
     }
     // SAFETY: DPAPI returns cbData bytes allocated with LocalAlloc. Copy them,
     // zero the allocation and release it with the matching LocalFree API.
@@ -71,9 +71,9 @@ pub(crate) fn platform_unprotect(input: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
 }
 #[cfg(not(windows))]
 pub(crate) fn platform_protect(_: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
-    Err("browserUnavailable".into())
+    Err("storageError".into())
 }
 #[cfg(not(windows))]
 pub(crate) fn platform_unprotect(_: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
-    Err("browserUnavailable".into())
+    Err("storageError".into())
 }

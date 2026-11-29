@@ -23,9 +23,9 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{
-    BrowserIntegration, VaultState,
+    VaultState,
     device_protection::{platform_protect, platform_unprotect},
-    vault::{Result, now},
+    vault::{MergeDecision, MergeOutcome, MergePreview, Result, now},
 };
 
 const MAX_SIZE: u64 = 1024 * 1024 * 1024;
@@ -343,16 +343,26 @@ impl Cloud {
         Ok(attempt)
     }
 
-    fn sync(&self, vault: &VaultState, id: Option<Uuid>, password: Option<&str>, progress: &dyn Fn(SyncStage)) -> Result<usize> {
+    /// Download a backup and compare it with this vault. Nothing changes yet:
+    /// conflicts go back to the user, who decides what happens to each one.
+    fn prepare(&self, vault: &VaultState, id: Uuid, password: Option<&str>, progress: &dyn Fn(SyncStage)) -> Result<MergePreview> {
         let _operation = self.0.operation.try_lock().map_err(|_| "cloudBusy")?;
         let deadline = Instant::now() + SYNC_TIMEOUT;
         vault.0.lock().map_err(|_| "storageError")?.touch()?;
-        let imported = if let Some(id) = id {
-            progress(SyncStage::Downloading);
-            let file = self.cached_snapshot(id, deadline)?;
+        progress(SyncStage::Downloading);
+        let file = self.cached_snapshot(id, deadline)?;
+        progress(SyncStage::Merging);
+        vault.0.lock().map_err(|_| "storageError")?.plan_cloud_merge(file.path(), password)
+    }
+
+    fn sync(&self, vault: &VaultState, id: Option<Uuid>, token: Option<&str>, decisions: &[MergeDecision], progress: &dyn Fn(SyncStage)) -> Result<MergeOutcome> {
+        let _operation = self.0.operation.try_lock().map_err(|_| "cloudBusy")?;
+        let deadline = Instant::now() + SYNC_TIMEOUT;
+        vault.0.lock().map_err(|_| "storageError")?.touch()?;
+        let imported = if id.is_some() {
             progress(SyncStage::Merging);
-            vault.0.lock().map_err(|_| "storageError")?.merge_cloud_snapshot(file.path(), password)?
-        } else { 0 };
+            vault.0.lock().map_err(|_| "storageError")?.apply_cloud_merge(token.ok_or("cloudPlanExpired")?, decisions)?
+        } else { MergeOutcome::default() };
         // Keep the same upload ID after a failed transfer if its contents still
         // match. Creating a fresh ID on every retry makes the server reject it
         // as backup_pending until the previous reservation expires.
@@ -373,8 +383,10 @@ impl Cloud {
         thread::spawn(move || {
             loop {
                 thread::sleep(Duration::from_secs(5));
-                if let Ok(mut runtime) = self.0.runtime.try_lock() {
-                    if runtime.downloaded.as_ref().is_some_and(|cached| cached.expires <= Instant::now()) { runtime.downloaded = None; }
+                if let Ok(mut runtime) = self.0.runtime.try_lock()
+                    && runtime.downloaded.as_ref().is_some_and(|cached| cached.expires <= Instant::now())
+                {
+                    runtime.downloaded = None;
                 }
                 let before = self.info().ok().map(|info| (info.last_backup, info.issue));
                 let _ = self.backup(&vault, false);
@@ -780,11 +792,19 @@ pub(crate) fn cloud_info(cloud: State<'_, Cloud>) -> Result<Info> {
 #[tauri::command]
 pub(crate) async fn cloud_connect(
     cloud: State<'_, Cloud>,
+    vault: State<'_, VaultState>,
     app: AppHandle,
     email: Option<String>,
 ) -> Result<Info> {
     let cloud = cloud.inner().clone();
+    let vault = vault.inner().clone();
     run(move || {
+        // Switching accounts redirects future backups. With a vault on this
+        // device, only someone who unlocked it may do that.
+        let status = vault.0.lock().map_err(|_| "storageError")?.status()?;
+        if status.exists && !status.unlocked {
+            return Err("locked".into());
+        }
         let _operation = cloud.0.operation.try_lock().map_err(|_| "cloudBusy")?;
         let email = email.as_deref().map(str::trim);
         if email.is_some_and(|value| value.len() > 254 || !value.contains('@')) {
@@ -807,12 +827,10 @@ pub(crate) async fn reset_local(
     app: AppHandle,
     cloud: State<'_, Cloud>,
     vault: State<'_, VaultState>,
-    browser: State<'_, BrowserIntegration>,
     master: String,
 ) -> Result<()> {
     let cloud = cloud.inner().clone();
     let vault = vault.inner().clone();
-    let browser = browser.inner().clone();
     let app_data = app.path().app_data_dir().map_err(|_| "resetCleanupFailed")?;
     let master = Zeroizing::new(master);
     run(move || {
@@ -821,7 +839,6 @@ pub(crate) async fn reset_local(
         let mut token = Zeroizing::new(String::new());
         let result = {
             let mut vault = vault.0.lock().map_err(|_| "storageError")?;
-            let mut browser = browser.0.lock().map_err(|_| "storageError")?;
             vault.reset_local(&master, |directory| {
                 if directory != app_data || cloud.0.path.parent() != Some(directory) {
                     return Err("resetCleanupFailed".into());
@@ -833,11 +850,7 @@ pub(crate) async fn reset_local(
                 token = previous.token;
                 *runtime = Runtime::default();
                 cloud.record_issue(None);
-                let result = crate::reset::purge_auxiliary(directory);
-                let transport_error = browser.error;
-                *browser = crate::browser::BrowserState::open(directory.join("browsers.device"));
-                browser.error |= transport_error;
-                result
+                crate::reset::purge_auxiliary(directory)
             })
         };
         revoke_session(&token);
@@ -845,6 +858,12 @@ pub(crate) async fn reset_local(
     })
     .await?;
     crate::clear_clipboard(&app, false);
+    if let Some(helper) = app.try_state::<crate::assistant::AssistantState>()
+        && let Ok(mut helper) = helper.0.lock()
+    {
+        helper.reset();
+    }
+    crate::assistant::hide(&app);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.clear_all_browsing_data();
     }
@@ -898,22 +917,37 @@ pub(crate) async fn cloud_list(cloud: State<'_, Cloud>) -> Result<Vec<Snapshot>>
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct SyncResult { imported: usize, info: Info }
+pub(crate) struct SyncResult { imported: usize, outcome: MergeOutcome, info: Info }
 
 #[tauri::command]
-pub(crate) async fn cloud_sync(
-    cloud: State<'_, Cloud>, vault: State<'_, VaultState>, app: AppHandle,
-    id: Option<Uuid>, password: Option<String>,
+pub(crate) async fn cloud_sync_prepare(
+    cloud: State<'_, Cloud>, vault: State<'_, VaultState>,
+    id: Uuid, password: Option<String>,
     progress: tauri::ipc::Channel<SyncStage>,
-) -> Result<SyncResult> {
+) -> Result<MergePreview> {
     let cloud = cloud.inner().clone();
     let vault = vault.inner().clone();
     let password = password.map(Zeroizing::new);
     run(move || {
-        let result = cloud.sync(&vault, id, password.as_ref().map(|value| value.as_str()), &|stage| { let _ = progress.send(stage); });
+        cloud.prepare(&vault, id, password.as_ref().map(|value| value.as_str()), &|stage| { let _ = progress.send(stage); })
+    }).await
+}
+
+#[tauri::command]
+pub(crate) async fn cloud_sync(
+    cloud: State<'_, Cloud>, vault: State<'_, VaultState>, app: AppHandle,
+    id: Option<Uuid>, token: Option<String>, decisions: Vec<MergeDecision>,
+    progress: tauri::ipc::Channel<SyncStage>,
+) -> Result<SyncResult> {
+    let cloud = cloud.inner().clone();
+    let vault = vault.inner().clone();
+    run(move || {
+        let result = cloud.sync(&vault, id, token.as_deref(), &decisions, &|stage| { let _ = progress.send(stage); });
         if let Err(ref cause) = result { cloud.record_issue(Some(cause.clone())); }
         let _ = app.emit("cloud-backup-changed", ());
-        Ok(SyncResult { imported: result?, info: cloud.info()? })
+        let outcome = result?;
+        let imported = outcome.added + outcome.copies + outcome.replaced + outcome.combined;
+        Ok(SyncResult { imported, outcome, info: cloud.info()? })
     }).await
 }
 
@@ -971,8 +1005,10 @@ mod tests {
                 let read = stream.read(&mut buffer).unwrap();
                 if read == 0 { break; }
                 request.extend_from_slice(&buffer[..read]);
-                if let Some(end) = request.windows(4).position(|part| part == b"\r\n\r\n") {
-                    if request.len() >= end + 4 + 64 { break; }
+                if let Some(end) = request.windows(4).position(|part| part == b"\r\n\r\n")
+                    && request.len() >= end + 4 + 64
+                {
+                    break;
                 }
             }
             thread::sleep(delay);
@@ -1016,10 +1052,10 @@ mod tests {
         cloud.0.runtime.lock().unwrap().downloaded = Some(CachedDownload { id, file, expires: Instant::now() + DOWNLOAD_CACHE_TTL });
         let mut local = crate::vault::Vault::open(directory.path().join("local.db")).unwrap();
         local.create("fictional local cloud password").unwrap();
-        for (password, expected) in [(None, Err("cloudBackupPasswordRequired".into())), (Some("wrong password"), Err("invalidPassword".into())), (Some("fictional original cloud password"), Ok(0))] {
+        for (password, expected) in [(None, Err("cloudBackupPasswordRequired".to_string())), (Some("wrong password"), Err("invalidPassword".into())), (Some("fictional original cloud password"), Ok(0))] {
             // No account/token exists. A network request here would fail.
             let attempt = cloud.cached_snapshot(id, Instant::now() + API_TIMEOUT).unwrap();
-            assert_eq!(local.merge_cloud_snapshot(attempt.path(), password), expected);
+            assert_eq!(local.plan_cloud_merge(attempt.path(), password).map(|plan| plan.additions + plan.conflicts.len()), expected);
             assert_eq!(fs::read(cloud.0.runtime.lock().unwrap().downloaded.as_ref().unwrap().file.path()).unwrap(), encrypted);
         }
     }
@@ -1036,7 +1072,7 @@ mod tests {
         cloud.0.runtime.lock().unwrap().pending = Some(upload);
         let vault = VaultState(Arc::new(Mutex::new(local)));
         // A failed connection must leave the retry's ID and encrypted file intact.
-        assert_eq!(cloud.sync(&vault, None, None, &|_| {}).unwrap_err(), "cloudSignInRequired");
+        assert_eq!(cloud.sync(&vault, None, None, &[], &|_| {}).unwrap_err(), "cloudSignInRequired");
         assert_eq!(cloud.0.runtime.lock().unwrap().pending.as_ref().unwrap().id, id);
     }
 

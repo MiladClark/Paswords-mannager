@@ -6,11 +6,11 @@ import {
 } from "@phosphor-icons/react";
 import { native, preview } from "./api";
 import AutomaticBackups from "./AutomaticBackups";
-import BrowserSettings from "./BrowserSettings";
+import AssistantSettings from "./AssistantSettings";
 import { CloudBackupSettings, type useCloudSettings } from "./CloudBackup";
 import type { Key as TextKey, Language } from "./i18n";
 import type { Translate } from "./ui";
-import type { useAppUpdates } from "./updates";
+import AppUpdatesCard from "./AppUpdatesCard";
 
 type Section = "sync" | "security" | "browsers" | "app";
 const sections = [
@@ -21,7 +21,6 @@ const sections = [
 ] as const;
 
 interface Props {
-  updates: Pick<ReturnType<typeof useAppUpdates>, "checking" | "notice" | "update" | "check" | "openDownloads">;
   t: Translate;
   language: Language;
   busy: boolean;
@@ -38,7 +37,7 @@ interface Props {
 }
 
 export default function SettingsPage({
-  updates, t, language, busy, error, run, cloud, onCloudAction, onCloudConnect,
+  t, language, busy, error, run, cloud, onCloudAction, onCloudConnect,
   onBusy, onError, onMessage, onBack, onModal,
 }: Props) {
   const [section, setSection] = useState<Section>("sync");
@@ -158,27 +157,12 @@ export default function SettingsPage({
             )}
 
             {section === "browsers" && (
-              <BrowserSettings t={t} run={run} onError={onError} disabled={working} />
+              <AssistantSettings t={t} run={run} onError={onError} disabled={working} />
             )}
 
             {section === "app" && (
               <>
-                <section className="settings-group settings-group-first" aria-labelledby="settings-version-title">
-                  <div className="settings-row">
-                    <div className="settings-row-copy">
-                      <h3 id="settings-version-title">PassWards {version}</h3>
-                      <p>{t("settingsUpdateHint")}</p>
-                    </div>
-                    {native && <button type="button" className="secondary" onClick={updates.check}
-                      disabled={working || updates.checking || (!!updates.update && !["available", "error"].includes(updates.update.phase))}>
-                      {t(updates.checking ? "settingsCheckingUpdates" : "settingsCheckUpdates")}
-                    </button>}
-                  </div>
-                  {updates.notice && <p className="field-help" role="status">{updates.notice}</p>}
-                  {updates.notice === "This build uses manual downloads." && (
-                    <button type="button" className="text-button" onClick={updates.openDownloads}>{t("settingsOpenDownloads")}</button>
-                  )}
-                </section>
+                <AppUpdatesCard t={t} disabled={working} />
                 <section className="settings-group" aria-labelledby="settings-shortcuts-title">
                   <h3 id="settings-shortcuts-title">{t("shortcuts")}</h3>
                   <dl className="settings-shortcuts">

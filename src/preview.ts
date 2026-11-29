@@ -11,12 +11,12 @@ let exists = false;
 let master = "A fictional test passphrase";
 let failures = 0;
 let cooldown = 0;
-let browserHandled = false;
-let browserSaveHandled = false;
 let automaticBackups = false;
 let skipDeleteConfirmation = false;
 let cloudInfo = { email: "", enabled: false, lastBackup: null as number | null, issue: null as string | null };
 let cloudSnapshot = { id: "9b5b1ed5-a171-4d90-b5ec-1608e3bd517b", createdAt: "2026-11-06T10:30:00Z", size: 16384 };
+let assistantEnabled = true;
+let mergePlan: { token: string; conflicts: { key: string; cloud: Entry; localId: string }[]; additions: Entry[] } | null = null;
 let cloudEntries: Entry[] = [{ ...blankEntry(), id: "sample-cloud-login", title: "Home computer login", username: "alex@example.test", password: "Fictional-cloud-password-123!", url: "https://home.example.test", createdAt: 1793961000, updatedAt: 1793961000 }];
 function checkMaster(value: unknown) {
   if (cooldown > Date.now()) throw "authCooldown";
@@ -79,6 +79,12 @@ let entries: Entry[] = [
     updatedAt: 1793606400,
   },
 ];
+if (new URLSearchParams(location.search).has("cloud-conflict")) {
+  cloudEntries.push({ ...entries[0], password: "Fictional-cloud-changed-456!", notes: "Edited on another device", updatedAt: entries[0].updatedAt + 600 });
+}
+if (new URLSearchParams(location.search).has("logins")) {
+  entries[0].logins = [{ id: "sample-login-2", label: "Work", username: "alex.work@example.test", password: "Fictional-work-password-7!", history: ["Fictional-old-work-1!"] }];
+}
 if (new URLSearchParams(location.search).has("favicon")) {
   entries[0].favicon =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAADkElEQVR42r1XW08TURD+uq206JZWKuUOFQRMVFoVEERNNJroA1DQB4wRrxE1McY3H/0HxsQY5QGJIfHFSFWCt6jxCiKXIhcVTFgKiLShFq2hBcp6dkMBQ7fdAuVLTnP2nNkz30xnz8zIMAc6nUE9CedFQGIEWAOWFBIzOdMkA32NYcyOmVXvJFGXdpwIXGUBNUIIopAol1zqZ3qquGepVzkL9jaZKhB6cDqMKrWm77fDbpZwbvfA2Rtqy315Qgp6rZRW05fJ834sPxRTGHdThEuR2Dei1qxZEpk5fiiixEb7weICxMRoA8rFxcWguKhAJAHWII1QR17xJ7I+Ix1ny0/iQ/1HtHd0BTxyeNiKsLAwnDpZhmGrDSMjdv8+SNCtY4U2S4yFWLFChnv3H8Dj8QT1B8tkMhwqKYLL5YbpYW1wBHgLTpTh7ft6dHR0LirSMjdtQF5uDiqrqjExMTFvn/IZnnI5FAp5QOXK2HhEkOEPn9s7QdM0f6YvUMLxwQa0bqU6EuFkBAw1P2dRwbo03pANBR0x32tKFb8XLGTBvuCwMEjK2wWndQie8XFIJBLE67OwKioaA80NoSfw125D9/NaaFLTsf6Akc9mX+pqMNjWtKAglS3kJaU2FpqUdPzq7eFvdW7udv4hXvkZegJx+i2Q0ypY6t9AlZjMr40OWBCr3wpldCyG2ltDS2D0xwD+2lr4uWp6zfVnFL3vXoImcRD6GLBZBfectuHliQEv7NMxsBgIEpAL3FxzMeFyiUv8CuFCy2c2nCSJRxWhBEuss9uFs9munflITk5Cn6VfUCYjPQ1u9zi+fuv2eSP6vAm5zFdb9xRZWwzQZ270XR+UFEIqpfhRUlzoU2azQU/GJjx+8kwwm/qtBzo6u5Cbkw2NJhL9A4Mz6+fKT6GltQ2Nn5rBMBZCQkpIFKCpefYT3LE9F9HRWtyvebTwesCLfXv3YGpqiig148L5ctysqITVZvtPRqvV4szpY7h+owI52VnwTE7ixavXgYsyMQQ45OdtQ2pqCu5U3xXObBSFo0dK0d3zHfUNjeKqwgRdGtex6MUIh4eHY2xsbNEyc9S3cUWpSew3K+Zg8cr5SsHkbUwYdvZmXa7GZJQ0Jjqpw/HTRdokLo0Zl5cAddjCdJr53pDr0bhejbDaHer+kLOcU97PdJtmmlMviUh10k2uXSJiq8lSzBKrbiM/t0h7XspZ7l3+Bx92MyxGdFxsAAAAAElFTkSuQmCC";
@@ -101,87 +107,6 @@ export async function request(
     if (!cloudInfo.email) throw "cloudSignInRequired";
     return [{ ...cloudSnapshot }];
   }
-  if (command === "prepare_browser_extension")
-    return { directory: "", browserInstalled: true, preview: true };
-  if (
-    command === "open_extension_folder" ||
-    command === "copy_extension_setup_value"
-  )
-    throw "desktopOnly";
-  if (command === "pending_browser_save") {
-    const kind = new URLSearchParams(location.search).get("browser-save");
-    return !browserSaveHandled && (kind === "new" || kind === "update")
-      ? {
-          id: "fictional-browser-save",
-          origin: "https://mail.example.test",
-          title: "mail.example.test",
-          username: "alex@example.test",
-          kind: kind === "new" ? "save" : "update",
-          accounts:
-            kind === "update"
-              ? [
-                  {
-                    id: "sample-1",
-                    title: "Personal email",
-                    username: "alex@example.test",
-                  },
-                ]
-              : [],
-          expiresAt: Math.floor(Date.now() / 1000) + 120,
-        }
-      : null;
-  }
-  if (command === "decide_browser_save") {
-    args = args.decision as Record<string, unknown>;
-    if (!args.allow) {
-      browserSaveHandled = true;
-      return null;
-    }
-    const updating =
-      new URLSearchParams(location.search).get("browser-save") === "update";
-    if (updating) checkMaster(args.secret);
-    const entry = updating
-      ? entries.find((e) => e.id === args.target)!
-      : {
-          ...blankEntry(),
-          id: "sample-browser-save",
-          title: String(args.title),
-          username: String(args.username),
-          url: "https://mail.example.test",
-          createdAt: Math.floor(Date.now() / 1000),
-        };
-    if (updating)
-      entry.history = [entry.password, ...entry.history].slice(0, 5);
-    entry.password = "Fictional-captured-password-901!";
-    entry.updatedAt = Math.floor(Date.now() / 1000);
-    if (!updating) entries.unshift(entry);
-    browserSaveHandled = true;
-    return entry.id;
-  }
-  if (command === "pending_browser_fill")
-    return !browserHandled &&
-      new URLSearchParams(location.search).has("browser-request")
-      ? {
-          id: "fictional-browser-request",
-          origin: "https://mail.example.test",
-          title: "Personal email",
-          username: "alex@example.test",
-          expiresAt: Math.floor(Date.now() / 1000) + 90,
-        }
-      : null;
-  if (command === "decide_browser_fill") {
-    if (args.allow) {
-      checkMaster(args.secret);
-    }
-    browserHandled = true;
-    return;
-  }
-  if (command === "browser_connections")
-    return { installed: true, available: true, connections: [] };
-  if (command === "begin_browser_pairing")
-    return { code: "482916", expiresAt: Math.floor(Date.now() / 1000) + 120 };
-  if (command === "install_browser_bridge" || command === "revoke_browser")
-    return;
   if (command === "create_vault" || command === "unlock_vault") {
     if (command === "create_vault") master = String(args.password);
     else checkMaster(args.password);
@@ -189,6 +114,19 @@ export async function request(
     cooldown = 0;
     exists = true;
     unlocked = true;
+    return command === "unlock_vault" ? 0 : undefined;
+  }
+  if (command === "assistant_settings") return { enabled: assistantEnabled, available: true };
+  if (command === "assistant_configure") {
+    assistantEnabled = Boolean(args.enabled);
+    return { enabled: assistantEnabled, available: true };
+  }
+  if (command === "assistant_demo") {
+    if (!assistantEnabled) throw "assistantDisabled";
+    return;
+  }
+  if (command === "hide_main_window") {
+    unlocked = false;
     return;
   }
   if (command === "lock_vault") {
@@ -204,21 +142,69 @@ export async function request(
     unlocked = false;
     automaticBackups = false;
     skipDeleteConfirmation = false;
-    browserHandled = true;
-    browserSaveHandled = true;
     cloudInfo = { email: "", enabled: false, lastBackup: null, issue: null };
     return;
   }
   if (!unlocked) throw "locked";
-  if (command === "cloud_sync") {
+  if (command === "cloud_sync_prepare") {
     if (!cloudInfo.email) throw "cloudSignInRequired";
     if (args.id !== cloudSnapshot.id) throw "cloudChanged";
     const additions = cloudEntries.filter((item) => !entries.some((local) => local.id === item.id));
-    entries.push(...structuredClone(additions));
+    const changed = cloudEntries.filter((item) => {
+      const local = entries.find((e) => e.id === item.id);
+      return local && (local.password !== item.password || local.title !== item.title || local.notes !== item.notes);
+    });
+    mergePlan = {
+      token: crypto.randomUUID(),
+      additions: structuredClone(additions),
+      conflicts: changed.map((cloud) => ({ key: crypto.randomUUID(), cloud: structuredClone(cloud), localId: cloud.id })),
+    };
+    const side = (e: Entry) => ({ id: e.id, title: e.title, username: e.username, url: e.url, favicon: e.favicon || "", updatedAt: e.updatedAt, logins: 1 + (e.logins?.length ?? 0) });
+    return {
+      token: mergePlan.token,
+      additions: additions.length,
+      unchanged: cloudEntries.length - additions.length - changed.length,
+      conflicts: mergePlan.conflicts.map(({ key, cloud, localId }) => {
+        const local = entries.find((e) => e.id === localId)!;
+        return {
+          key, kind: "changed", local: side(local), incoming: side(cloud),
+          passwordDiffers: local.password !== cloud.password,
+          incomingNewer: cloud.updatedAt > local.updatedAt,
+          suggested: cloud.updatedAt > local.updatedAt ? "replace" : "skip",
+          copyTitle: cloud.title + " (cloud copy)",
+        };
+      }),
+    };
+  }
+  if (command === "cloud_sync") {
+    if (!cloudInfo.email) throw "cloudSignInRequired";
+    let imported = 0;
+    if (args.id !== null) {
+      if (args.id !== cloudSnapshot.id) throw "cloudChanged";
+      if (!mergePlan || mergePlan.token !== args.token) throw "cloudPlanExpired";
+      entries.push(...mergePlan.additions);
+      imported += mergePlan.additions.length;
+      const decisions = (args.decisions ?? []) as { key: string; action: string; title?: string }[];
+      for (const conflict of mergePlan.conflicts) {
+        const decision = decisions.find((d) => d.key === conflict.key);
+        const local = entries.find((e) => e.id === conflict.localId)!;
+        if (decision?.action === "replace") {
+          Object.assign(local, { ...conflict.cloud, history: [local.password, ...local.history].slice(0, 5) });
+          imported++;
+        } else if (decision?.action === "add") {
+          local.logins = [...(local.logins ?? []), { id: crypto.randomUUID(), label: "From cloud", username: conflict.cloud.username, password: conflict.cloud.password, history: [] }];
+          imported++;
+        } else if (decision?.action === "new") {
+          entries.push({ ...conflict.cloud, id: crypto.randomUUID(), title: decision.title || conflict.cloud.title + " (cloud copy)" });
+          imported++;
+        }
+      }
+      mergePlan = null;
+    }
     cloudEntries = structuredClone(entries);
     cloudInfo = { ...cloudInfo, lastBackup: Math.floor(Date.now() / 1000), issue: null };
     cloudSnapshot = { ...cloudSnapshot, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
-    return { imported: additions.length, info: { ...cloudInfo } };
+    return { imported, info: { ...cloudInfo } };
   }
   if (command === "automatic_backup_info")
     return { enabled: automaticBackups, lastCreated: 0, retained: 0 };
@@ -273,8 +259,9 @@ export async function request(
             fields: _f,
             history: _h,
             createdAt: _c,
+            logins,
             ...summary
-          }) => summary as Summary,
+          }) => ({ ...summary, extraLogins: logins?.length ?? 0 }) as Summary,
         ),
       total: matches.length,
       allCount: entries.length,
@@ -298,6 +285,13 @@ export async function request(
     entry.history = prior?.history || [];
     if (prior && prior.password !== entry.password)
       entry.history = [prior.password, ...entry.history].slice(0, 5);
+    entry.logins = (entry.logins ?? [])
+      .filter((login) => login.username || login.password)
+      .map((login) => {
+        const old = prior?.logins?.find((l) => l.id === login.id);
+        const history = old ? (old.password !== login.password ? [old.password, ...old.history].slice(0, 5) : old.history) : [];
+        return { ...login, id: login.id || crypto.randomUUID(), label: login.label.trim(), history };
+      });
     entries = entries.filter((e) => e.id !== entry.id);
     entries.unshift(entry);
     return view(entry);

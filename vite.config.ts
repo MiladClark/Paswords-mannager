@@ -12,6 +12,15 @@ export default defineConfig(() => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
+  // The desktop assistant is a separate, minimal page with no vault code.
+  build: {
+    rollupOptions: {
+      input: {
+        main: "index.html",
+        assistant: "assistant.html",
+      },
+    },
+  },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,

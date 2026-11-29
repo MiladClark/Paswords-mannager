@@ -37,22 +37,33 @@ async function boot(page: Page, unlocked: boolean, updateMode?: "installed" | "p
       if(command==='plugin:window|close') {probe.calls.push('close');await emit('tauri://close-requested');return;}
       if(command==='plugin:window|destroy') {if(!permissions.includes('core:window:allow-destroy')){probe.denied.push('destroy');return;}probe.calls.push('destroy');probe.destroyed=true;return;}
       if(command==='plugin:window|is_maximized')return false;
+      if(command==='hide_main_window') {probe.calls.push('hide');vaultUnlocked=false;return;}
       if(command==='vault_status')return {exists:vaultExists,unlocked:vaultUnlocked,idleSeconds:300,legacyPinRetired:false};
       if(command==='list_entries')return {items:[],total:0,allCount:0,favoriteCount:0,trashCount:0,folders:[]};
-      if(command==='pending_browser_fill'||command==='pending_browser_save')return null;
       if(command==='touch_session')return;
-      if(command==='browser_connections')return {available:false,connections:[]};
       if(command==='automatic_backup_info')return {enabled:false,lastCreated:0,retained:0};
       if(command==='cloud_info')return cloud;
-      if(command==='update_check')return {version:${updateMode ? "'0.4.0'" : "null"},mode:${JSON.stringify(updateMode ?? "manual")}};
-      if(command==='update_download') {
-        globalThis.updateProbe.push(command);
-        args.progress.onmessage({received:500,total:1000,verifying:false});
-        if (++transfers === 1) return new Promise(resolve => { finishTransfer=resolve; });
-        return true;
+      const hasUpdate=${updateMode ? "true" : "false"};
+      const pending={version:'0.4.0',required:false,releaseNotes:'Fictional release notes.',sizeBytes:1000};
+      const progress=(phase,percent,extra={})=>emit('passwards://update-progress',{phase,percent,message:phase==='paused'?'Update paused':'Downloading verified update…',version:'0.4.0',...extra});
+      if(command==='desktop_get_update_state')return [null,{phase:'idle',percent:0,message:''}];
+      if(command==='desktop_check_updates')return hasUpdate?{ok:true,currentVersion:'1.0.3',updateAvailable:true,required:false,latest:{version:'0.4.0',downloadUrl:'https://github.com/x',checksum:'a'.repeat(64),sizeBytes:1000,releaseNotes:'Fictional release notes.'}}:{ok:true,currentVersion:'1.0.3',updateAvailable:false};
+      if(command==='desktop_fetch_update') {
+        if(!hasUpdate) return {ok:false,error:'No update available'};
+        await emit('passwards://update-available',pending);
+        return {ok:true,pending};
       }
-      if(command==='update_cancel') { finishTransfer?.(false); return; }
-      if(command==='update_install'||command==='update_open_downloads') { globalThis.updateProbe.push(command); return; }
+      if(command==='desktop_start_update') {
+        globalThis.updateProbe.push(command);
+        await progress('downloading',50,{bytesReceived:500,bytesTotal:1000,bytesPerSec:250});
+        if (++transfers === 1) return new Promise(resolve => { finishTransfer=resolve; });
+        await progress('ready',100);
+        return {ok:true};
+      }
+      if(command==='desktop_pause_update') { await progress('paused',50,{bytesReceived:500,bytesTotal:1000}); finishTransfer?.({ok:false,error:'paused'}); return {ok:true}; }
+      if(command==='desktop_resume_update') { globalThis.updateProbe.push(command); await progress('ready',100); return {ok:true}; }
+      if(command==='desktop_cancel_update') { await emit('passwards://update-progress',{phase:'cancelled',percent:0,message:''}); return {ok:true}; }
+      if(command==='desktop_install_update') { globalThis.updateProbe.push(command); return {ok:true}; }
       if(command==='cloud_connect') {
         if(args?.email) throw new Error('Account form data must stay in the browser');
         globalThis.accountProbe.push(command);
@@ -71,12 +82,17 @@ async function boot(page: Page, unlocked: boolean, updateMode?: "installed" | "p
         if(!cloud.email) throw 'cloudSignInRequired';
         return ${backups === "saved" || syncProbe ? "[{id:'test-backup',createdAt:'2026-01-01T00:00:00Z',size:36944}]" : "[]"};
       }
-      if(command==='cloud_sync' && ${syncProbe}) {
+      if(command==='cloud_sync_prepare' && ${syncProbe}) {
         globalThis.accountProbe.push(command);
         if(++syncAttempts===1) throw 'cloudBackupPasswordRequired';
         if(args.password!=='Fictional backup password') throw 'invalidPassword';
         args.progress.onmessage('merging');
         await new Promise(resolve=>setTimeout(resolve,250));
+        return {token:'plan-'+syncAttempts,additions:0,unchanged:1,conflicts:[]};
+      }
+      if(command==='cloud_sync' && ${syncProbe}) {
+        globalThis.accountProbe.push(command);
+        if(args.token!=='plan-'+syncAttempts) throw 'cloudPlanExpired';
         args.progress.onmessage('uploading');
         await new Promise(resolve=>setTimeout(resolve,250));
         if(syncAttempts===2) throw 'cloudTimeout';
@@ -126,6 +142,7 @@ test("the updater can collapse, pause and resume, and protects an unsaved edit b
   await page.getByRole("button", { name: "Expand update" }).click();
   await page.getByRole("button", { name: "Download", exact: true }).click();
   await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "50");
+  await expect(page.locator(".update-card")).toContainText("500 B / 1000 B · 250 B/s");
   await page.getByRole("button", { name: "Pause download" }).click();
   await expect(page.getByText("Update paused", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Resume download" }).click();
@@ -134,10 +151,10 @@ test("the updater can collapse, pause and resume, and protects an unsaved edit b
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("Unsaved update test");
   await page.getByRole("button", { name: "Install & restart" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  expect(await page.evaluate(() => (globalThis as ProbeWindow).updateProbe)).toEqual(["update_download", "update_download"]);
+  expect(await page.evaluate(() => (globalThis as ProbeWindow).updateProbe)).toEqual(["desktop_start_update", "desktop_resume_update"]);
   await page.getByRole("button", { name: "Discard changes", exact: true }).click();
   await expect.poll(() => page.evaluate(() => (globalThis as ProbeWindow).updateProbe))
-    .toEqual(["update_download", "update_download", "update_install"]);
+    .toEqual(["desktop_start_update", "desktop_resume_update", "desktop_install_update"]);
 });
 
 for (const colorScheme of ["dark", "light"] as const) {
@@ -166,10 +183,24 @@ for (const colorScheme of ["dark", "light"] as const) {
   });
 }
 
-test("portable updates open the DevTune download page without installing", async ({ page }) => {
-  await boot(page, true, "portable");
-  await page.getByRole("button", { name: "Open downloads" }).click();
-  await expect.poll(() => page.evaluate(() => (globalThis as ProbeWindow).updateProbe)).toEqual(["update_open_downloads"]);
+test("settings shows the available version and starts the update from there", async ({ page }) => {
+  await boot(page, true, "installed");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "App", exact: true }).click();
+  const settings = page.getByRole("main", { name: "Settings", exact: true });
+  await expect(settings).toContainText("v0.4.0 is available");
+  await expect(settings).toContainText("Fictional release notes.");
+  await settings.getByRole("button", { name: "Update now", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (globalThis as ProbeWindow).updateProbe)).toEqual(["desktop_start_update"]);
+  expect((await new AxeBuilder({ page }).include(".app-updates").withTags(["wcag2a", "wcag2aa"]).analyze()).violations).toEqual([]);
+});
+
+test("the update card offers Later and stays out of the way when there is no update", async ({ page }) => {
+  await boot(page, true, "installed");
+  await expect(page.getByText("New update available")).toBeVisible();
+  await expect(page.locator(".update-card")).toContainText("Fictional release notes.");
+  await page.getByRole("button", { name: "Later", exact: true }).click();
+  await expect(page.locator(".update-card")).toHaveCount(0);
 });
 
 test("cloud sync shows the current stage and recovers from a timeout without trapping the dialog", async ({ page }) => {
@@ -321,9 +352,10 @@ for (const unlocked of [false, true]) {
     await page
       .getByRole("button", { name: "Close window", exact: true })
       .click();
+    // Closing hides to the tray (locking the vault) instead of destroying the window.
     await expect
       .poll(() => page.evaluate(() => (globalThis as ProbeWindow).windowCloseProbe))
-      .toEqual({ calls: ["close", "destroy"], denied: [], destroyed: true });
+      .toEqual({ calls: ["hide"], denied: [], destroyed: false });
   });
 }
 test("close respects cancel and discard for unsaved edits", async ({
@@ -356,5 +388,5 @@ test("close respects cancel and discard for unsaved edits", async ({
     .click();
   await expect
     .poll(() => page.evaluate(() => (globalThis as ProbeWindow).windowCloseProbe))
-    .toEqual({ calls: ["close", "destroy"], denied: [], destroyed: true });
+    .toEqual({ calls: ["hide"], denied: [], destroyed: false });
 });

@@ -5,10 +5,11 @@ import {
   EyeSlash,
   Plus,
   Star,
+  UserPlus,
   X,
 } from "@phosphor-icons/react";
-import type { FormEvent, RefObject } from "react";
-import type { Entry } from "./api";
+import { useState, type FormEvent, type RefObject } from "react";
+import { blankLogin, type Entry, type Login } from "./api";
 import type { Key } from "./i18n";
 import { IconButton, type Translate } from "./ui";
 
@@ -36,6 +37,21 @@ export default function EntryForm({
   onCancel,
   onReveal,
 }: Props) {
+  const [revealed, setRevealed] = useState<Set<number>>(new Set());
+  const logins = draft.logins ?? [];
+  const setLogin = (index: number, patch: Partial<Login>) =>
+    onChange({
+      logins: logins.map((login, j) =>
+        j === index ? { ...login, ...patch } : login,
+      ),
+    });
+  const toggleLogin = (index: number) =>
+    setRevealed((value) => {
+      const next = new Set(value);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
   const field = (
     key: "title" | "username" | "url" | "folder",
     label: Key,
@@ -108,6 +124,80 @@ export default function EntryForm({
             </IconButton>
           </div>
         </div>
+        {logins.length > 0 && (
+          <div
+            className="login-editor-list"
+            role="group"
+            aria-label={t("otherLogins")}
+          >
+            {logins.map((login, i) => (
+              <div className="login-editor" key={login.id || `new-${i}`}>
+                <div className="login-editor-heading">
+                  <input
+                    name={`login-label-${i}`}
+                    aria-label={t("loginLabel")}
+                    placeholder={`${t("login")} ${i + 2}`}
+                    value={login.label}
+                    maxLength={128}
+                    dir="auto"
+                    autoComplete="off"
+                    onChange={(e) => setLogin(i, { label: e.target.value })}
+                  />
+                  <IconButton
+                    label={t("removeLogin")}
+                    onClick={() => {
+                      onChange({ logins: logins.filter((_, j) => j !== i) });
+                      setRevealed(new Set());
+                    }}
+                  >
+                    <X size={15} />
+                  </IconButton>
+                </div>
+                <input
+                  name={`login-username-${i}`}
+                  aria-label={t("username")}
+                  placeholder={t("usernamePlaceholder")}
+                  value={login.username}
+                  maxLength={2048}
+                  dir="ltr"
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => setLogin(i, { username: e.target.value })}
+                />
+                <div className="input-action">
+                  <input
+                    name={`login-password-${i}`}
+                    aria-label={t("password")}
+                    placeholder={t("password")}
+                    type={revealed.has(i) ? "text" : "password"}
+                    value={login.password}
+                    maxLength={4096}
+                    dir="ltr"
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    onChange={(e) => setLogin(i, { password: e.target.value })}
+                  />
+                  <IconButton
+                    label={t(revealed.has(i) ? "hide" : "show")}
+                    onClick={() => toggleLogin(i)}
+                  >
+                    {revealed.has(i) ? <EyeSlash size={15} /> : <Eye size={15} />}
+                  </IconButton>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {logins.length < 24 && (
+          <button
+            type="button"
+            className="text-button add-field add-login"
+            onClick={() => onChange({ logins: [...logins, blankLogin()] })}
+          >
+            <UserPlus size={15} />
+            {t("addLogin")}
+          </button>
+        )}
         {field("url", "website", "websitePlaceholder")}
         <div className="form-grid">
           {field("folder", "folder")}

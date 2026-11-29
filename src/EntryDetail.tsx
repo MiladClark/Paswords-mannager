@@ -168,6 +168,92 @@ export default function EntryDetail({
             </span>
           </div>
         )}
+        {(entry.logins ?? []).length > 0 && (
+          <section className="other-logins" aria-label={t("otherLogins")}>
+            <h2 className="other-logins-title">
+              {t("otherLogins")}
+              <span>{entry.logins.length}</span>
+            </h2>
+            {entry.logins.map((login, i) => {
+              const secret = `login:${i}`;
+              return (
+                <div className="login-card" key={login.id || i}>
+                  <span className="login-card-label" dir="auto">
+                    {login.label || `${t("login")} ${i + 2}`}
+                  </span>
+                  <div className="login-card-row">
+                    <p dir="auto">{login.username || "—"}</p>
+                    <IconButton
+                      label={t("copyUsername")}
+                      onClick={() => onCopy(`login:${i}:username`)}
+                      disabled={!login.username}
+                    >
+                      <Copy size={15} />
+                    </IconButton>
+                  </div>
+                  <div className="login-card-row">
+                    <p
+                      className={`password-value ${!revealed.has(secret) ? "masked" : ""}`}
+                      dir="ltr"
+                    >
+                      {login.password
+                        ? revealed.has(secret)
+                          ? login.password
+                          : "••••••••••••"
+                        : "—"}
+                    </p>
+                    <div className="field-actions">
+                      <IconButton
+                        label={t(revealed.has(secret) ? "hide" : "show")}
+                        onClick={() => toggle(secret)}
+                        disabled={!login.password}
+                      >
+                        {revealed.has(secret) ? <EyeSlash size={15} /> : <Eye size={15} />}
+                      </IconButton>
+                      <IconButton
+                        label={t("copyPassword")}
+                        onClick={() => onCopy(`login:${i}:password`)}
+                        disabled={!login.password}
+                      >
+                        <Copy size={15} />
+                      </IconButton>
+                    </div>
+                  </div>
+                  {login.history.length > 0 && (
+                    <details className="history login-history">
+                      <summary>
+                        {t("history")}
+                        <span>{login.history.length}</span>
+                      </summary>
+                      {login.history.map((value, j) => {
+                        const key = `loginHistory:${i}:${j}`;
+                        return (
+                          <div className="history-row" key={j}>
+                            <span dir="ltr" className="password-value">
+                              {revealed.has(key) ? value : "••••••••••••"}
+                            </span>
+                            <IconButton
+                              label={t(revealed.has(key) ? "hide" : "show")}
+                              onClick={() => toggle(key)}
+                            >
+                              {revealed.has(key) ? <EyeSlash size={15} /> : <Eye size={15} />}
+                            </IconButton>
+                            <IconButton
+                              label={t("copyPassword")}
+                              onClick={() => onCopy(key)}
+                            >
+                              <Copy size={15} />
+                            </IconButton>
+                          </div>
+                        );
+                      })}
+                    </details>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+        )}
         {entry.url && (
           <div className="detail-field">
             <div>
