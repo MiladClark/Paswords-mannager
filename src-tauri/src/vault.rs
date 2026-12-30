@@ -643,7 +643,7 @@ impl Vault {
         })
     }
     fn readonly(path: &Path) -> Result<Self> {
-        let conn = Connection::open_with_flags(
+        let mut conn = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
@@ -654,7 +654,8 @@ impl Vault {
             .map_err(|_| "damagedVault")?;
         conn.execute_batch("PRAGMA trusted_schema=OFF;").map_err(|_| "damagedVault")?;
         let deadline = std::time::Instant::now() + Duration::from_secs(20);
-        conn.progress_handler(10_000, Some(move || std::time::Instant::now() > deadline));
+        conn.progress_handler(10_000, Some(move || std::time::Instant::now() > deadline))
+            .map_err(|_| "damagedVault")?;
         {
             let mut statement = conn
                 .prepare("SELECT type, name FROM sqlite_schema")
