@@ -1,117 +1,182 @@
-# PassWards
+<h1 align="center"><img src="assets/branding/readme.svg" width="100%" alt="PassWards"></h1>
 
-[Download for Windows](https://github.com/MiladClark/Paswords-mannager/releases/latest) · [Documentation](https://devtune.app/docs/passwards) · [Security model](SECURITY.md)
+<p align="center">
+  <strong>English</strong> · <a href="README.fa.md" lang="fa" dir="rtl">راهنمای فارسی</a>
+</p>
 
-![PassWards showing an unlocked vault with fictional sample accounts](assets/screenshots/vault.webp)
+<p align="center">
+  <strong>A local password manager for Windows.</strong><br>
+  Save logins from your browser, keep several accounts together and review changes before syncing.
+</p>
 
-*Actual app interface. The accounts shown are fictional demonstration data.*
+<p align="center">
+  <a href="https://devtune.app/download/passwards"><strong>Download for Windows x64</strong></a> ·
+  <a href="https://github.com/MiladClark/Paswords-mannager/releases/latest">Release files &amp; checksums</a> ·
+  <a href="https://devtune.app/docs/passwards">User guide</a> ·
+  <a href="SECURITY.md">Security model</a>
+</p>
 
-A small, offline desktop password vault. English-only for this release; Persian translations and RTL code are preserved behind a disabled feature flag. The default window is a compact 900 × 640. Neutral light and dark themes start from the system preference and can be switched in the header. The native title bar is replaced with integrated drag space and minimize, maximize/restore and close controls.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/screenshots/vault-light.png">
+    <img src="assets/screenshots/vault-dark.png" width="88%" alt="PassWards showing fictional personal and work logins with masked passwords">
+  </picture>
+  <br><sub>Desktop vault with fictional accounts. The app currently uses English.</sub>
+</p>
 
-**Early version, not independently audited. Start with test data. There is no promise of being impenetrable.**
+[Get started](#get-started) · [Desktop assistant](#desktop-assistant) · [Sync](#sync-with-devtune) · [Backups](#backups-and-recovery) · [Security](#security-and-storage) · [Development](#development)
 
-## Use the app
+> [!IMPORTANT]
+> PassWards has not had an independent security audit. Start with test credentials. **There is no master password reset.** A DevTune account alone cannot unlock your vault or its backups.
 
-Download PassWards for Windows x64 from [DevTune](https://devtune.app/download/passwards). Choose the installer to get in-app updates, or run the portable EXE directly. Both use the same local vault. No browser extension is needed: the desktop assistant offers to save logins from any browser. Windows 10/11 x64 and Microsoft Edge WebView2 Runtime are required.
+## Get started
 
-PassWards checks GitHub Releases for updates shortly after it starts and every 30 minutes; **Settings → App** has **Check now** and **Update now**. When a new version exists, a small card appears in the bottom-right corner with the release notes and size. **Download** fetches it in the background with pause, resume and cancel, showing progress and speed; **Later** hides it. The download is checked against its SHA-256 and its signature from the PassWards release key before **Install & restart** is offered. Installing locks the vault, replaces the running EXE in place (portable and installed copies alike), and reopens PassWards. A release can be marked required; it then downloads and installs on its own, after asking about any unsaved edits.
+You'll need **Windows 10 or 11 x64** and the **Microsoft Edge WebView2 Runtime**. The vault works offline without an account. DevTune sign-in is optional for cloud backups and sync.
 
-For maintainers: before cutting the first release with an installer, generate a dedicated Tauri updater key pair with `pnpm tauri signer generate --write-keys <private-key-path>`. Keep a secure copy of the private key. Add the public key as the GitHub Actions repository variable `PASSWARDS_UPDATE_PUBKEY`, and set the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Keep this same key pair for subsequent releases so installed copies can verify updates. A matching `vX.Y.Z` tag builds both distributions and publishes the installer, signed update manifest, portable files and checksums together. DevTune picks up the latest stable release automatically.
+Choose a download from [GitHub Releases](https://github.com/MiladClark/Paswords-mannager/releases/latest).
 
-1. Create a vault with a unique master passphrase of at least 12 characters. There is no password reset or recovery backdoor.
-2. Add an item with a name, username/email, password, website, folder, tags and notes. Use **Add another login** to keep several usernames and passwords for the same site in one item; each login has its own copy buttons and password history. Additional fields can be visible or hidden.
-3. Use the header button to switch themes. The app always starts in English, including when an older Persian preference exists. Only non-secret language/theme preferences are saved in localStorage.
-4. Use Settings to save an encrypted `.passward` backup, import a `.passward` or legacy `.nook` backup, or change the master password. Import adds separate copies; it never overwrites existing items. Use a new filename when exporting.
-5. Keep an encrypted backup off the device. On a new device, create a vault, then import the backup using the master password that applied when that backup was made. Older backups keep their original passwords and contents, including deleted items.
+- **Installer** (`*-setup.exe`) installs for your Windows user.
+- **Portable** (`*-windows-x64.exe` or `.zip`) runs directly. If you chose the ZIP, extract it and open `PassWards.exe`.
 
-Use **Connect** in the top bar to connect your DevTune account. Once connected, **Sync** checks the latest cloud backup and asks before merging it into this device. Identical contents are skipped, and differences only in password history are combined. When an item differs, **Review sync changes** shows this device's version next to the cloud one and asks what to do with each: **Replace** (the old password moves to history), **Add login** (keep the item and add the cloud login to it), **Keep both** (save the cloud version under a new name you can edit) or **Keep mine**. Nothing is deleted. After merging, the app uploads an encrypted backup of the combined vault. A backup from a separately created vault may require its original master password; this does not change your local master password. If uploading fails, merged items remain local and retrying does not duplicate them. Automatic backups wait for a manual sync when another device has uploaded new cloud data.
+Both builds use the same vault in your Windows profile. **Copying the portable EXE does not move your passwords.** To switch PCs, use an [encrypted backup](#backups-and-recovery).
 
-Items can be starred, searched, sorted and grouped by folder. The trash icon deletes the item and its password history permanently. Confirm with your master password. You can choose **Don’t ask again** to skip the dialog for further item deletions until you close PassWards. Legacy trash markers are ignored so existing records remain accessible in the ordinary list. Up to five previous passwords are retained per item. Those versions are encrypted too.
+1. Select **Create a local vault**. Set and confirm a unique master passphrase of at least 12 characters.
+2. Choose **New item** and enter a name, username and test password. In **Website**, enter the full login address, such as `https://accounts.example.com`.
+3. Choose **Save item**. Try searching by name, username, website or tag. Star frequent logins, organize them into folders or add hidden custom fields. Use **Add another login** for a second account on the same site. Each login has separate copy controls and keeps up to five previous passwords.
+4. Open **Settings → Sync & backups → Save encrypted backup**. Choose a new filename and keep a copy off this PC.
 
-The app locks on minimization, Windows session lock/disconnect/user changes, suspend/resume, and after five minutes of inactivity. Returning to Windows never automatically unlocks the vault. Locking discards unsaved edits. Closing with unsaved edits asks before discarding. Copied fields are cleared after about 30 seconds if the clipboard still contains that value; PassWards never clears an unrelated replacement. Windows clipboard exclusion hints are used to keep copies out of system history/cloud processing. Third-party clipboard managers may not honor these hints.
+From [v1.1.0](docs/releases/v1.1.0.md), both builds update in place. PassWards checks GitHub Releases on startup and every 30 minutes. For a manual check, open **Settings → App → Check now**. For an optional update, choose **Download**, then **Install & restart** after the app verifies the checksum and release signature. Required updates run automatically after prompting about unsaved edits.
 
-## Master password only
+### Everyday shortcuts
 
-PIN setup, storage, unlock and item prompts are removed. Unlocking the app uses only the master password; reading and editing inside an unlocked vault do not ask for another credential. Sign out, deletion, backup import and master-password change require the appropriate master password. Saving a login from the desktop assistant never asks for it.
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl + N` | Add an item |
+| `Ctrl + K` | Search the vault |
+| `Ctrl + S` | Save edits |
+| `Ctrl + Shift + L` | Lock the vault |
 
-Five consecutive incorrect master-password checks start a progressive 1–30 second cooldown across verification actions in the running process. Restarting the app or attacking a stolen file offline bypasses this software limiter. New master passphrases must have at least 12 characters; a small local check rejects obvious common/repeated passwords. No password is sent to a breach-check service.
-
-On a successful master unlock, a legacy device-PIN file or recognized interrupted PIN temporary file triggers an atomic data-key rotation before those old files are removed. No old PIN is requested or supported. Migration preserves records. Copies of old vaults/backups cannot be remotely revoked; keep the master password that applied to each backup.
-
-Automatic backups are **off by default**. Settings can enable verified encrypted snapshots in the app-data automatic-backups/ directory. On changes, up to seven recent snapshots are kept, at most every 15 minutes while unlocked; enabling it creates one immediately. Verification authenticates every record and checks SQLite integrity. Backup work never refreshes the inactivity timer. Old snapshots may retain deleted items; local backups do not protect against loss of the whole device. Disabling automatic snapshots leaves existing ones intact. Use Import backup to recover a snapshot with the master password that applied when it was created.
-
-**Cloud Backup** is optional. During setup, choose **Sign in or sign up with
-DevTune** to continue in your browser, then set a master password for a new
-vault or choose an existing backup. **Create a local vault** skips account setup.
-Settings → Backups offers **Back up now** and
-automatic uploads after saved changes. PassWards retries an interrupted
-automatic upload while it is running. Check the last successful upload to
-see when this device's data reached DevTune.
-
-To restore on a fresh installation, sign in to the same DevTune account from
-the setup page and choose one of its seven most recent backups. Use the master
-password that applied when the backup was made. Restoring verifies the file
-before writing the vault, then leaves the vault locked.
-
-Keyboard shortcuts: `Ctrl N` new item, `Ctrl K` search, `Ctrl S` save edits, `Ctrl Shift L` lock. Every shortcut also has a visible control.
-
-There is no artificial item-count limit. Available storage, memory and hardware set the practical limit. Lists return 50 items per page; names and other search metadata are indexed in Rust memory while unlocked. Unlocking authenticates and indexes every record, and search scans that in-memory index. The core tests exercise a 10,000-item vault; this is not a claim of infinite scale.
-
-The live database is in the per-user Tauri application-data directory, normally `%APPDATA%\com.parag.nook\vault.sqlite3` on Windows. The identifier and encryption format retain their old name for compatibility. Do not edit it by hand or replace an active database. The app enforces a single running instance.
+> [!WARNING]
+> **Lock** when you step away. Confirming **Settings → Security → Sign out → Erase data and sign out** removes the local vault, automatic local backups, settings and local assistant data. Cloud backups and files exported outside the app data folder remain available.
 
 ## Desktop assistant
 
-PassWards saves logins from Chrome, Edge, Brave, Firefox, Opera, Vivaldi and other browsers without an extension. Keep it running: closing the window locks the vault and leaves PassWards in the system tray (**Quit** in the tray menu exits).
+The assistant is on by default. It offers to save logins from Chrome, Edge, Brave, Firefox, Opera and Vivaldi. If you upgraded from an older version, you can remove the old unpacked extension from your browser.
 
-When you sign in on a website, a small card appears in the corner of the screen without taking focus. Drag it anywhere; it remembers the place. It offers:
+**What the assistant reads.** While a web password field has focus in a supported browser, PassWards reads the keystrokes in that field to reconstruct the password. If it can't determine the password reliably, the card asks you to enter it. Disable **Settings → Browsers → Offer to save logins** or use the tray menu to turn this off.
 
-- **Save** for a site you don't have yet.
-- **Replace**, **Add** or **New item** when you already have a login for that site. Replace updates the password and keeps the old one in history. Add stores it as another login in the same item. New item creates a separate item.
+<p align="center">
+  <img src="assets/screenshots/assistant.png" width="364" alt="PassWards offering to add a second fictional login while the vault is locked">
+</p>
 
-Saving never asks for the master password. If the vault is locked, the login is encrypted to the vault right away and added the next time you unlock; viewing, copying and deleting still need an unlocked vault. Turn the assistant on or off in Settings → Browsers or from the tray menu; **Show sample** displays the card so you can place it.
+- **Save** creates the first item for a site. For a known site, choose **Replace** to update a password, **Add** to keep another login in the same item, or **New item** to keep it separate.
+- Saving does not require the master password. While locked, PassWards encrypts approved logins and queues them until you unlock. You must unlock to view or copy them.
+- **Show sample** in **Settings → Browsers** lets you position the card. Closing the main window locks the vault and leaves the assistant running in the system tray. Select **Quit** in the tray to exit fully.
 
-How it works: Windows UI Automation tells PassWards when a web password field in a browser has focus and which site it belongs to. Browsers never expose the typed password itself, so only while such a field has focus does PassWards read the keys typed there to rebuild it. When it cannot be sure it read the password correctly (pasted text it could not verify, cursor moves, accents), the card asks you to type the password instead of saving a guess. See [SECURITY.md](SECURITY.md) for details and limits.
+## Sync with DevTune
 
-## Develop
+Select **Connect** in the toolbar, sign in to DevTune, then choose **Sync**. If a cloud backup exists, review the prompt before choosing **Merge and sync**. A backup from a different vault may require its original master password. Your local master password stays the same.
 
-Prerequisites: Rust stable MSVC, Microsoft C++ Build Tools with Windows SDK, Node.js, pnpm and WebView2. Open a new terminal after installing Rust so Cargo is on PATH.
+<p align="center">
+  <img src="assets/screenshots/sync-review.png" width="88%" alt="Sync review comparing the local email login with a different cloud version">
+</p>
 
-Run development commands from the repository root, where `package.json` lives. Frontend source is in `src/`, native Rust code in `src-tauri/`. Dependencies, compiled outputs, test artifacts and release EXEs/ZIPs are ignored by Git. Downloads belong to GitHub Releases, not the source tree.
+| If a login differs | What happens |
+| --- | --- |
+| **Replace** | Use the cloud version and keep the old password in history. |
+| **Add login** | Add the cloud login to the existing item. |
+| **Keep both** | Save the cloud version as a separate item with a name you choose. |
+| **Keep mine** | Keep the local version unchanged. |
+
+PassWards skips identical items and uploads an encrypted backup of the combined vault. If the upload fails, the merged items stay on this device. Retry **Sync** to finish. Automatic backups wait for review when another device has uploaded new data.
+
+## Backups and recovery
+
+### Move to another PC
+
+Use **Save encrypted backup** to export a new `.passward` file. Transfer it to the new PC. Create or unlock a vault and choose **Settings → Sync & backups → Import encrypted backup**. Legacy `.nook` files also work.
+
+### Recover from a local snapshot
+
+Automatic local backups are off by default. Enabling creates a snapshot immediately. After changes, up to seven verified snapshots are kept, at most one every 15 minutes while unlocked.
+
+Import a snapshot from `%APPDATA%\com.parag.nook\automatic-backups\`. Disabling automatic backups leaves existing files in place.
+
+### Restore from DevTune
+
+Connect a DevTune account in setup or settings. Use **Sync** or enable automatic uploads after changes under **Settings → Sync & backups**. Check **Last cloud backup** for the last successful upload.
+
+On a fresh setup, sign in to the same account, select one of the seven latest backups and enter its master password. The verified vault opens in a locked state.
+
+**File imports add separate copies.** Importing twice can create duplicates. Use **Sync** to merge changes between devices, or restore during setup to start from a single backup.
+
+Always use the master password from **when the backup was made**. Changing it re-encrypts the current vault only. Older backups can still contain deleted items and their password histories.
+
+## Security and storage
+
+- **On disk** — The Rust backend uses Argon2id to derive a key from your master passphrase. It protects a separate data key, which encrypts and authenticates each record with XChaCha20-Poly1305. The SQLite database normally lives at `%APPDATA%\com.parag.nook\vault.sqlite3`. The older identifier is intentional.
+- **While unlocked** — Search metadata stays in memory. PassWards locks after five idle minutes, on minimize, on Windows session lock and on suspend or resume. Save edits first. Locking discards unfinished changes.
+- **Clipboard** — PassWards tries to clear copied values after about 30 seconds if unchanged. Other clipboard managers may keep their own copies.
+- **Deletion** — Deleting an item permanently removes it and its history from the live vault. **Don’t ask again** skips further deletion prompts until you quit the app.
+- **Cloud** — With Cloud Backup enabled, DevTune receives encrypted snapshots and metadata such as file size and upload time. The master password is still required for recovery.
+
+A compromised computer can expose passwords while in use. Read the [security model and limitations](SECURITY.md) for details on key handling, the desktop assistant and what backups protect.
+
+## Development
+
+The desktop app uses **Tauri 2**, **Rust**, **React 19**, **TypeScript** and **Vite**. On Windows, install the stable Rust MSVC toolchain, Microsoft C++ Build Tools with the Windows SDK, WebView2, Node.js and pnpm. Release CI uses Node.js 24 and pnpm 12.5.1.
 
 ```powershell
-pnpm install
+git clone https://github.com/MiladClark/Paswords-mannager.git
+Set-Location Paswords-mannager
+pnpm install --frozen-lockfile
 pnpm tauri dev
 ```
 
-The native app is required for the real vault. Opening `http://localhost:1420` in a normal browser does not expose the Rust bridge. An explicit development-only `?preview=1` route uses fictional in-memory UI fixtures. It never opens the real vault; those fixtures and their adapter are removed from the production bundle.
+For UI work with fictional data, run `pnpm dev` and visit `http://localhost:1420/?preview=1`. The preview runs in memory and is excluded from production builds. The native app is required to access the actual vault.
+
+<details>
+<summary>Run checks and build Windows packages</summary>
+
+Stop the dev server before running UI tests. Playwright starts its own server on port 1420 and uses an isolated Microsoft Edge profile. Run native tests under a normal Windows user profile for DPAPI support.
 
 ```powershell
+pnpm check:version
 pnpm typecheck
 pnpm build
 pnpm test:core
 pnpm check:core
 pnpm test:ui
-pnpm tauri build --no-bundle
 ```
 
-UI tests launch an isolated headless Microsoft Edge context with fictional data. They exercise CRUD, permanent deletion with a temporary skip option, keyboard actions, unsaved changes, lock-state cleanup, English-only behavior with preserved Persian source, light/dark accessibility, narrow layouts and master-password reauthentication. Core tests cover authenticated encryption, wrong passwords, tampering, persistence, key rotation, rollback, backups, history, pagination, 10,000 records, locked key memory, Windows lock-event handling, legacy PIN retirement, master-password cooldowns and fresh-master deletion. Assistant tests cover the sealed locked-vault inbox, the hashed site index, key translation for US and Persian layouts, and sync conflict choices; DPAPI tests must run under a normal Windows user profile. `cargo test --manifest-path src-tauri/Cargo.toml --lib --no-default-features live_edge -- --ignored` opens a temporary Edge window on a local page to check what UI Automation exposes.
+Dependency checks run separately with `pnpm check:security` and require `cargo-audit`.
 
-The local build produces a standalone Windows executable. Run `pnpm package:release` after building to prepare the versioned EXE, portable ZIP and SHA-256 checksums under `release/`. Tagged releases also build an installer and a cryptographically signed update manifest using the configured Tauri updater key. The executables do not have Windows Authenticode signatures. Development dependency audits run separately from the app: `scripts/check-security.ps1` (requires pnpm, Cargo and cargo-audit); CI runs the same checks on pushes and pull requests.
-
-See [SECURITY.md](SECURITY.md) for the security model and its limits, and [ROADMAP.md](ROADMAP.md) for the product development plan.
-
-## Repository layout
-
-```text
-src/                 React app interface
-src-tauri/           Rust vault, Windows integration, desktop assistant
-scripts/             Build, checks, and release packaging
-tests/               Browser UI tests
-assets/              Brand assets and sample screenshot
-docs/releases/       Notes for each tagged release
-.github/workflows/   Security checks and Windows release pipeline
+```powershell
+pnpm build:app
+pnpm package:release
 ```
 
-## Publish a version
+The native executable is `src-tauri/target/release/passward.exe`. Packaging writes the portable EXE, ZIP and SHA-256 checksums to `release/`.
 
-Update the versions in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock`. Add matching notes in `docs/releases/vX.Y.Z.md`, run the checks, commit, then push the matching `vX.Y.Z` tag. The Release workflow validates the tag, tests the vault, and publishes the portable EXE and ZIP, signed update installer, `latest.json` (for 1.0.3 and older, which update through the installer), `passwards-update.json` and SHA-256 checksums together. `passwards-update.json` is the in-app update manifest: the portable EXE's version, size, SHA-256, download URL, release notes (from `docs/releases/vX.Y.Z.md`) and its `tauri signer` signature. Set `PASSWARDS_REQUIRED_UPDATE=1` on the signing step to mark a release as required. DevTune discovers the latest published stable release through its existing five-minute caches; keep the `PassWards-X.Y.Z-windows-x64` asset names and installer manifest format consistent.
+</details>
+
+<details>
+<summary>Publish a release</summary>
+
+1. Align the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock`. Add `docs/releases/vX.Y.Z.md`.
+2. For the first signed release, generate a dedicated updater key pair with `pnpm tauri signer generate --write-keys <private-key-path>`. Keep the private key outside the repository and retain the same pair for future updates.
+3. Configure the GitHub Actions variable `PASSWARDS_UPDATE_PUBKEY` and secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+4. Run the checks, commit and push the matching `vX.Y.Z` tag. The [release workflow](.github/workflows/release.yml) validates the tag, runs core tests and publishes the installer, portable downloads, `passwards-update.json` for in-place updates, `latest.json` for older clients and SHA-256 checksums.
+
+</details>
+
+### Repository map
+
+| Path | Contents |
+| --- | --- |
+| [src/](src/) | Desktop UI, settings, translations and preview fixtures |
+| [src-tauri/](src-tauri/) | Vault, backups, Windows integration, desktop assistant and updater |
+| [tests/](tests/) · [scripts/](scripts/) | Playwright tests, integration harness, checks and packaging |
+| [docs/releases/](docs/releases/) · [.github/workflows/](.github/workflows/) | Release notes, security checks and publishing |
+
+[Roadmap](ROADMAP.md) · [Security model](SECURITY.md) · [راهنمای فارسی](README.fa.md)
