@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="264" viewBox="0 0 1200 264" role="img" aria-labelledby="title">
+  <title id="title">PassWards</title>
+  <defs>
+    <radialGradient id="bg" cx="78%" cy="45%" r="75%">
+      <stop stop-color="#244552"/>
+      <stop offset=".52" stop-color="#17252d"/>
+      <stop offset="1" stop-color="#12171c"/>
+    </radialGradient>
+    <linearGradient id="rim" x2=".25" y2="1">
+      <stop stop-color="#a4cbd2"/>
+      <stop offset=".37" stop-color="#456873"/>
+      <stop offset="1" stop-color="#26353f"/>
+    </linearGradient>
+    <linearGradient id="face" x2=".3" y2="1">
+      <stop stop-color="#2b404b"/>
+      <stop offset="1" stop-color="#111a22"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1.1" fill="#a0c2cb" opacity=".21"/>
+    </pattern>
+    <linearGradient id="fade">
+      <stop offset=".32" stop-color="white" stop-opacity="0"/>
+      <stop offset=".62" stop-color="white"/>
+    </linearGradient>
+    <mask id="right"><rect width="1200" height="264" fill="url(#fade)"/></mask>
+    <path id="notch" d="M0-102v10" stroke="#cbe5e9" stroke-width="2"/>
+    <g id="quarter">
+      <use href="#notch"/>
+      <use href="#notch" transform="rotate(30)"/>
+      <use href="#notch" transform="rotate(60)"/>
+    </g>
+  </defs>
+  <rect width="1200" height="264" fill="url(#bg)"/>
+  <rect width="1200" height="264" fill="url(#grid)" mask="url(#right)"/>
+  <g transform="translate(924 132)" fill="none">
+    <g stroke="#79c3d2" opacity=".23">
+      <circle r="269"/>
+      <circle r="217" stroke-dasharray="2 7"/>
+      <circle r="169"/>
+      <circle r="142" stroke-dasharray="3 6"/>
+      <path d="M-341 0H276M0-132V132M-132-132 132 132M-132 132 132-132"/>
+    </g>
+    <g fill="#85d0df">
+      <circle cx="-269" r="3"/><circle cx="217" r="3"/>
+      <circle cx="-119.5" cy="-119.5" r="3"/><circle cx="119.5" cy="119.5" r="3"/>
+    </g>
+    <circle r="116" cy="5" fill="#0e151b"/>
+    <circle r="115" fill="url(#face)" stroke="url(#rim)" stroke-width="2"/>
+    <circle r="107" fill="#101a20" stroke="#3c5763"/>
+    <circle r="99" stroke="#64828e" stroke-width="5" stroke-dasharray="1.2 5.02"/>
+    <use href="#quarter"/>
+    <use href="#quarter" transform="rotate(90)"/>
+    <use href="#quarter" transform="rotate(180)"/>
+    <use href="#quarter" transform="rotate(270)"/>
+    <circle r="84" fill="url(#face)" stroke="url(#rim)" stroke-width="3"/>
+    <path d="M-6-82H6L0-73Z" fill="#82d6e5"/>
+    <!-- PassWards linear mark -->
+    <g transform="scale(2) translate(-32 -32)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path stroke="#eeefeb" d="M20 8 8 16v29l12 11 12-10 12 10 12-11V16L44 8"/>
+      <path stroke="#82d6e5" d="M32 19v20M23.34 24l17.32 10M23.34 34l17.32-10"/>
+    </g>
+  </g>
+  <text x="71" y="145" fill="#f3f5f4" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="90" font-weight="600" letter-spacing="-4">PassWards</text>
+  <path d="M86 188h226" stroke="#85cdd9" stroke-width="12" stroke-linecap="round" stroke-dasharray=".1 24.9"/>
+  <path d="M332 176v24" stroke="#bceefa" stroke-width="2"/>
+</svg>
